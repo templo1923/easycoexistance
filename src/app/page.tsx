@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SignedIn, SignedOut } from "@clerk/nextjs";
+import { Show } from "@clerk/nextjs";
 
 const features = [
   { t: "Conexión con Coexistence", d: "El cliente conserva su app de WhatsApp Business y la API funciona en el mismo número." },
@@ -17,13 +17,13 @@ export default function Landing() {
             Coexis<span className="text-emerald-600">.</span>
           </div>
           <nav className="flex items-center gap-3">
-            <SignedOut>
+            <Show when="signed-out">
               <Link href="/sign-in" className="btn-ghost">Entrar</Link>
               <Link href="/sign-up" className="btn-primary">Crear cuenta</Link>
-            </SignedOut>
-            <SignedIn>
+            </Show>
+            <Show when="signed-in">
               <Link href="/app" className="btn-primary">Ir al panel</Link>
-            </SignedIn>
+            </Show>
           </nav>
         </div>
       </header>
