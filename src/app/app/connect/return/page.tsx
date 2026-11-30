@@ -1,0 +1,77 @@
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+
+function ReturnInner() {
+  const params = useSearchParams();
+  const [state, setState] = useState<"loading" | "ok" | "error">("loading");
+  const [message, setMessage] = useState("");
+  const [connectionId, setConnectionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const session = params.get("session") || "";
+    const connection_id = params.get("connection_id") || "";
+    const external_ref = params.get("external_ref") || "";
+    const status = params.get("status") || "";
+    if (!session) {
+      setState("error");
+      setMessage("No llegó el parámetro session.");
+      return;
+    }
+    if (status === "cancelled") {
+      setState("error");
+      setMessage("La conexión fue cancelada.");
+      return;
+    }
+    const verify = sessionStorage.getItem(`ec_verify:${external_ref}`) || undefined;
+    fetch("/api/connect/finalize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session, connection_id, external_ref, webhook_verify_token: verify }),
+    })
+      .then(async (r) => {
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || "No se pudo finalizar");
+        setConnectionId(j.connectionId);
+        setState("ok");
+      })
+      .catch((e) => {
+        setState("error");
+        setMessage((e as Error).message);
+      });
+  }, [params]);
+
+  return (
+    <div className="mx-auto max-w-xl">
+      <div className="card p-6 text-center">
+        {state === "loading" && <p className="text-slate-600">Finalizando conexión…</p>}
+        {state === "ok" && (
+          <>
+            <h1 className="text-xl font-bold text-emerald-700">Conexión lista</h1>
+            <p className="mt-2 text-sm text-slate-600">El número quedó registrado en tu panel.</p>
+            <Link href={connectionId ? `/app/conexiones/${connectionId}` : "/app/conexiones"} className="btn-primary mt-4">
+              Ver radiografía
+            </Link>
+          </>
+        )}
+        {state === "error" && (
+          <>
+            <h1 className="text-xl font-bold text-red-600">No se pudo completar</h1>
+            <p className="mt-2 text-sm text-slate-600">{message}</p>
+            <Link href="/app/conectar" className="btn-ghost mt-4">Intentar de nuevo</Link>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function ConnectReturn() {
+  return (
+    <Suspense fallback={<p className="text-sm text-slate-500">Cargando…</p>}>
+      <ReturnInner />
+    </Suspense>
+  );
+}

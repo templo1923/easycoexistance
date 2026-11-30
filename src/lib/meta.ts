@@ -1,0 +1,140 @@
+export class MetaError extends Error {
+  status: number;
+  detail?: unknown;
+  constructor(message: string, status: number, detail?: unknown) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export async function metaGet<T>(
+  base: string,
+  token: string,
+  path: string,
+  params?: Record<string, string>
+): Promise<T> {
+  const url = new URL(`${base.replace(/\/$/, "")}${path}`);
+  for (const [k, v] of Object.entries(params || {})) url.searchParams.set(k, v);
+  url.searchParams.set("access_token", token);
+  const res = await fetch(url, { cache: "no-store" });
+  const json: any = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new MetaError(json?.error?.message || `Meta respondió ${res.status}`, res.status, json);
+  }
+  return json as T;
+}
+
+export const PHONE_FIELDS = [
+  "id",
+  "display_phone_number",
+  "verified_name",
+  "status",
+  "quality_rating",
+  "name_status",
+  "code_verification_status",
+  "platform_type",
+  "account_mode",
+  "is_pin_enabled",
+  "is_official_business_account",
+  "messaging_limit_tier",
+  "throughput",
+  "health_status",
+  "last_onboarded_time",
+  "owner_business_info",
+].join(",");
+
+export const WABA_FIELDS = [
+  "id",
+  "name",
+  "currency",
+  "timezone_id",
+  "message_template_namespace",
+  "account_review_status",
+  "business_verification_status",
+  "ownership_type",
+  "primary_funding_id",
+].join(",");
+
+export type PhoneHealth = {
+  id: string;
+  display_phone_number?: string;
+  verified_name?: string;
+  status?: string;
+  quality_rating?: string;
+  name_status?: string;
+  code_verification_status?: string;
+  platform_type?: string;
+  account_mode?: string;
+  is_pin_enabled?: boolean;
+  is_official_business_account?: boolean;
+  messaging_limit_tier?: string;
+  throughput?: { level?: string };
+  health_status?: { can_send_message?: string; entities?: unknown[] };
+  last_onboarded_time?: string;
+  owner_business_info?: { id?: string; name?: string };
+};
+
+export type WabaHealth = {
+  id: string;
+  name?: string;
+  currency?: string;
+  timezone_id?: string;
+  message_template_namespace?: string;
+  account_review_status?: string;
+  business_verification_status?: string;
+  ownership_type?: string;
+  primary_funding_id?: string;
+};
+
+export async function getHealth(base: string, token: string, phoneNumberId: string, wabaId: string) {
+  const [phone, waba, profile, blocked] = await Promise.allSettled([
+    metaGet<PhoneHealth>(base, token, `/${phoneNumberId}`, { fields: PHONE_FIELDS }),
+    metaGet<WabaHealth>(base, token, `/${wabaId}`, { fields: WABA_FIELDS }),
+    metaGet<Record<string, unknown>>(base, token, `/${phoneNumberId}/whatsapp_business_profile`, {
+      fields: "about,address,description,email,profile_picture_url,websites,vertical",
+    }),
+    metaGet<{ data?: unknown[] }>(base, token, `/${phoneNumberId}/block_users`, { fields: "id,wa_id" }),
+  ]);
+  return {
+    phone: phone.status === "fulfilled" ? phone.value : { error: String(phone.reason?.message || phone.reason) },
+    waba: waba.status === "fulfilled" ? waba.value : { error: String(waba.reason?.message || waba.reason) },
+    profile: profile.status === "fulfilled" ? profile.value : { error: String(profile.reason?.message || profile.reason) },
+    blocked: blocked.status === "fulfilled" ? blocked.value : { error: String(blocked.reason?.message || blocked.reason) },
+  };
+}
+
+export async function listTemplates(base: string, token: string, wabaId: string) {
+  return metaGet<{ data?: any[] }>(base, token, `/${wabaId}/message_templates`, {
+    fields: "id,name,language,category,status,components,quality_score,rejected_reason,previous_category,parameter_format",
+    limit: "200",
+  });
+}
+
+export async function createTemplate(
+  base: string,
+  token: string,
+  wabaId: string,
+  body: Record<string, unknown>
+) {
+  const url = new URL(`${base.replace(/\/$/, "")}/${wabaId}/message_templates`);
+  url.searchParams.set("access_token", token);
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const json: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw new MetaError(json?.error?.message || `Meta respondió ${res.status}`, res.status, json);
+  return json;
+}
+
+export async function deleteTemplate(base: string, token: string, wabaId: string, name: string) {
+  const url = new URL(`${base.replace(/\/$/, "")}/${wabaId}/message_templates`);
+  url.searchParams.set("name", name);
+  url.searchParams.set("access_token", token);
+  const res = await fetch(url, { method: "DELETE" });
+  const json: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw new MetaError(json?.error?.message || `Meta respondió ${res.status}`, res.status, json);
+  return json;
+}

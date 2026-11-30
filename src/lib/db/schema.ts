@@ -1,0 +1,180 @@
+import {
+  pgTable,
+  uuid,
+  text,
+  boolean,
+  integer,
+  timestamp,
+  jsonb,
+  index,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerUserId: text("owner_user_id").notNull(),
+    email: text("email"),
+    name: text("name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("accounts_owner_idx").on(t.ownerUserId)]
+);
+
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    plan: text("plan").notNull().default("per_connection"),
+    status: text("status").notNull().default("inactive"),
+    connectionsPaid: integer("connections_paid").notNull().default(0),
+    stripeCustomerId: text("stripe_customer_id"),
+    stripeSubscriptionId: text("stripe_subscription_id"),
+    currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("subscriptions_account_idx").on(t.accountId)]
+);
+
+export const connections = pgTable(
+  "connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+
+    easyConnectionId: text("easy_connection_id").notNull().unique(),
+    easyConnectSessionId: text("easy_connect_session_id"),
+    externalRef: text("external_ref").notNull().unique(),
+
+    phone: text("phone"),
+    displayName: text("display_name"),
+    wabaId: text("waba_id"),
+    phoneNumberId: text("phone_number_id"),
+    connectionType: text("connection_type").notNull().default("coexistence"),
+
+    status: text("status"),
+    qualityRating: text("quality_rating"),
+    messagingTier: text("messaging_tier"),
+    sendingHealth: text("sending_health"),
+    sendingBlockCode: text("sending_block_code"),
+    sendingBlockedSince: timestamp("sending_blocked_since", { withTimezone: true }),
+    tokenReady: boolean("token_ready").notNull().default(false),
+    inboundMode: text("inbound_mode").notNull().default("direct"),
+
+    webhookUrl: text("webhook_url"),
+    webhookVerifyTokenEnc: text("webhook_verify_token_enc"),
+
+    connectedAt: timestamp("connected_at", { withTimezone: true }),
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    planPaid: boolean("plan_paid").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("connections_account_idx").on(t.accountId),
+    index("connections_waba_idx").on(t.wabaId),
+    index("connections_status_idx").on(t.accountId, t.status),
+  ]
+);
+
+export const connectionEvents = pgTable(
+  "connection_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    source: text("source").notNull().default("easy"),
+    type: text("type").notNull(),
+    summary: text("summary"),
+    payload: jsonb("payload"),
+    externalEventId: text("external_event_id").unique(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("connection_events_conn_idx").on(t.connectionId, t.occurredAt)]
+);
+
+export const eventsInbox = pgTable("events_inbox", {
+  id: text("id").primaryKey(),
+  event: text("event").notNull(),
+  connectionId: text("connection_id"),
+  payload: jsonb("payload").notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  processedAt: timestamp("processed_at", { withTimezone: true }),
+});
+
+export const templates = pgTable(
+  "templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    wabaId: text("waba_id").notNull(),
+    metaTemplateId: text("meta_template_id"),
+    name: text("name").notNull(),
+    language: text("language").notNull(),
+    category: text("category"),
+    status: text("status"),
+    qualityScore: text("quality_score"),
+    rejectedReason: text("rejected_reason"),
+    components: jsonb("components"),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("templates_conn_name_lang_idx").on(t.connectionId, t.name, t.language),
+    index("templates_conn_idx").on(t.connectionId, t.status),
+  ]
+);
+
+export const alerts = pgTable(
+  "alerts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").references(() => connections.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    severity: text("severity").notNull().default("warning"),
+    title: text("title").notNull(),
+    message: text("message"),
+    status: text("status").notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("alerts_account_idx").on(t.accountId, t.status, t.createdAt),
+    index("alerts_conn_idx").on(t.connectionId, t.status),
+  ]
+);
+
+export const webhookProbes = pgTable(
+  "webhook_probes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    ok: boolean("ok").notNull(),
+    statusCode: integer("status_code"),
+    latencyMs: integer("latency_ms"),
+    error: text("error"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("webhook_probes_conn_idx").on(t.connectionId, t.checkedAt)]
+);
+
+export type Connection = typeof connections.$inferSelect;
+export type Template = typeof templates.$inferSelect;
+export type Alert = typeof alerts.$inferSelect;

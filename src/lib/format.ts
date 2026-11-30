@@ -1,0 +1,73 @@
+export const TIER_LABELS: Record<string, string> = {
+  TIER_1K: "1.000 / día",
+  TIER_10K: "10.000 / día",
+  TIER_100K: "100.000 / día",
+  TIER_UNLIMITED: "Ilimitado",
+};
+
+export const QUALITY_LABELS: Record<string, string> = {
+  GREEN: "Verde",
+  YELLOW: "Amarillo",
+  RED: "Rojo",
+  UNKNOWN: "Sin dato",
+};
+
+export const STATUS_LABELS: Record<string, string> = {
+  connected: "Conectado",
+  degraded: "Degradado",
+  disconnected: "Desconectado",
+  banned: "Baneado",
+  suspended: "Suspendido",
+  removed: "Eliminado",
+  unknown: "Desconocido",
+};
+
+export const SENDING_LABELS: Record<string, string> = {
+  AVAILABLE: "Puede iniciar conversaciones",
+  LIMITED: "Limitado",
+  BLOCKED: "Bloqueado por Meta",
+};
+
+export function tierLabel(tier?: string | null) {
+  return (tier && TIER_LABELS[tier]) || tier || "Sin dato";
+}
+
+export function qualityLabel(q?: string | null) {
+  return (q && QUALITY_LABELS[q]) || q || "Sin dato";
+}
+
+export function statusLabel(s?: string | null) {
+  return (s && STATUS_LABELS[s]) || s || "Sin dato";
+}
+
+export function sendingLabel(s?: string | null) {
+  return (s && SENDING_LABELS[s]) || s || "Sin dato";
+}
+
+export function qualityColor(q?: string | null) {
+  if (q === "GREEN") return "text-emerald-700 bg-emerald-50 border-emerald-200";
+  if (q === "YELLOW") return "text-amber-700 bg-amber-50 border-amber-200";
+  if (q === "RED") return "text-red-700 bg-red-50 border-red-200";
+  return "text-slate-600 bg-slate-50 border-slate-200";
+}
+
+export function statusColor(s?: string | null) {
+  if (s === "connected") return "text-emerald-700 bg-emerald-50 border-emerald-200";
+  if (s === "degraded") return "text-amber-700 bg-amber-50 border-amber-200";
+  if (s === "disconnected" || s === "banned" || s === "suspended") return "text-red-700 bg-red-50 border-red-200";
+  return "text-slate-600 bg-slate-50 border-slate-200";
+}
+
+export function formatDate(value?: string | Date | null) {
+  if (!value) return "—";
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" });
+}
+
+export function daysSince(value?: string | Date | null) {
+  if (!value) return null;
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.floor((Date.now() - d.getTime()) / 86_400_000);
+}
