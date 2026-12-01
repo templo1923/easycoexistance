@@ -36,5 +36,16 @@ export async function syncTemplates(conn: Connection, base: string, token: strin
         },
       });
   }
+
+  const metaKeys = new Set((res.data || []).map((t) => `${t.name}::${t.language}`));
+  const local = await db
+    .select({ id: templates.id, name: templates.name, language: templates.language })
+    .from(templates)
+    .where(eq(templates.connectionId, conn.id));
+  for (const row of local) {
+    if (!metaKeys.has(`${row.name}::${row.language}`)) {
+      await db.delete(templates).where(eq(templates.id, row.id));
+    }
+  }
   return (res.data || []).length;
 }

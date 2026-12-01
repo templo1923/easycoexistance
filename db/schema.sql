@@ -13,7 +13,7 @@ create table accounts (
   name            text,
   created_at      timestamptz not null default now()
 );
-create index accounts_owner_idx on accounts (owner_user_id);
+create unique index accounts_owner_uidx on accounts (owner_user_id);
 
 create table subscriptions (
   id                    uuid primary key default gen_random_uuid(),

@@ -1,34 +1,71 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+
+type Group = { id: string; name: string; phone: string | null; templates: any[] };
+
+function phoneKey(phone: string | null) {
+  return (phone || "").replace(/\D/g, "");
+}
 
 export default function PlantillasGlobal() {
-  const [groups, setGroups] = useState<Array<{ id: string; name: string; templates: any[] }>>([]);
+  const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const conns = (await fetch("/api/connections").then((r) => r.json())).data || [];
+      const results = await Promise.allSettled(
+        conns.map(async (c: any) => {
+          const j = await fetch(`/api/connections/${c.id}/templates`).then((r) => r.json());
+          return {
+            id: c.id,
+            name: c.displayName || c.phone || "Sin nombre",
+            phone: c.phone || null,
+            templates: [...(j.data || [])].sort((a: any, b: any) =>
+              a.name === b.name ? a.language.localeCompare(b.language) : a.name.localeCompare(b.name)
+            ),
+          };
+        })
+      );
+      setGroups(
+        results
+          .filter((r): r is PromiseFulfilledResult<Group> => r.status === "fulfilled")
+          .map((r) => r.value)
+          .sort((a, b) => phoneKey(a.phone).localeCompare(phoneKey(b.phone)))
+      );
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const conns = (await fetch("/api/connections").then((r) => r.json())).data || [];
-        const results = await Promise.allSettled(
-          conns.map(async (c: any) => {
-            const j = await fetch(`/api/connections/${c.id}/templates`).then((r) => r.json());
-            return { id: c.id, name: c.displayName || c.phone || "Sin nombre", templates: j.data || [] };
-          })
-        );
-        setGroups(
-          results
-            .filter((r): r is PromiseFulfilledResult<any> => r.status === "fulfilled")
-            .map((r) => r.value)
-        );
-      } catch (e) {
-        setMsg((e as Error).message);
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
+    load();
+  }, [load]);
+
+  async function remove(connId: string, t: any) {
+    if (!window.confirm(`¿Eliminar la plantilla "${t.name}" (${t.language}) en Meta? Es definitivo.`)) return;
+    setBusy(t.id);
+    setMsg("");
+    try {
+      const r = await fetch(
+        `/api/connections/${connId}/templates/${encodeURIComponent(t.name)}?language=${encodeURIComponent(t.language)}`,
+        { method: "DELETE" }
+      );
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+      await load();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -44,7 +81,9 @@ export default function PlantillasGlobal() {
           {groups.map((g) => (
             <div key={g.id} className="card p-5">
               <div className="flex items-center justify-between">
-                <h2 className="font-semibold">{g.name}</h2>
+                <h2 className="font-semibold">
+                  {g.name} {g.phone ? <span className="font-normal text-slate-500">· {g.phone}</span> : null}
+                </h2>
                 <span className="text-xs text-slate-500">{g.templates.length} plantillas</span>
               </div>
               <div className="mt-3 divide-y divide-slate-100">
@@ -54,7 +93,16 @@ export default function PlantillasGlobal() {
                       <div className="text-sm font-medium">{t.name}</div>
                       <div className="text-xs text-slate-500">{t.language} · {t.category}</div>
                     </div>
-                    <span className="badge border-slate-200 bg-slate-50 text-slate-600">{t.status || "—"}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="badge border-slate-200 bg-slate-50 text-slate-600">{t.status || "—"}</span>
+                      <button
+                        onClick={() => remove(g.id, t)}
+                        disabled={busy === t.id}
+                        className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50"
+                      >
+                        {busy === t.id ? "Eliminando…" : "Eliminar"}
+                      </button>
+                    </div>
                   </div>
                 ))}
                 {g.templates.length === 0 && <p className="py-2 text-sm text-slate-500">Sin plantillas o sin token.</p>}

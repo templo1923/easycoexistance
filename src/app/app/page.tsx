@@ -23,12 +23,14 @@ type Overview = {
   blocked: number;
   tokenMissing: number;
   openAlerts: number;
+  isAdmin?: boolean;
 };
 
 export default function Inicio() {
   const [ov, setOv] = useState<Overview | null>(null);
   const [conns, setConns] = useState<Conn[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -38,6 +40,7 @@ export default function Inicio() {
       .then(([o, c]) => {
         setOv(o);
         setConns(c.data || []);
+        setIsAdmin(!!o.isAdmin);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -81,11 +84,11 @@ export default function Inicio() {
       ) : conns.length === 0 ? (
         <div className="card mt-4 p-6">
           <p className="text-sm text-slate-600">
-            Aún no hay conexiones. Puedes conectar un número nuevo o importar una conexión que ya exista en Easy.
+            Aún no hay conexiones. {isAdmin ? "Puedes conectar un número nuevo o importar una conexión que ya exista en Easy." : "Conecta tu número de WhatsApp para empezar."}
           </p>
           <div className="mt-4 flex gap-3">
             <Link href="/app/conectar" className="btn-primary">Conectar número</Link>
-            <Link href="/app/conexiones" className="btn-ghost">Importar existente</Link>
+            {isAdmin && <Link href="/app/conexiones" className="btn-ghost">Importar existente</Link>}
           </div>
         </div>
       ) : (

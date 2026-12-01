@@ -4,9 +4,17 @@ import { alerts, connectionEvents, connections, type Connection } from "./db/sch
 import { easy, type EasyConnection } from "./easy";
 import { daysSince } from "./format";
 
+export function externalRefPrefix(accountId: string) {
+  return `acct_${accountId.slice(0, 8)}_`;
+}
+
+export function ownsExternalRef(accountId: string, ref?: string | null) {
+  return !!ref && ref.startsWith(externalRefPrefix(accountId));
+}
+
 export function makeExternalRef(accountId: string) {
   const suffix = Math.random().toString(36).slice(2, 8);
-  return `acct_${accountId.slice(0, 8)}_${suffix}`;
+  return `${externalRefPrefix(accountId)}${suffix}`;
 }
 
 export function easyToRow(accountId: string, c: EasyConnection, externalRef: string) {

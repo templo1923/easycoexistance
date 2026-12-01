@@ -19,7 +19,7 @@ export const accounts = pgTable(
     name: text("name"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("accounts_owner_idx").on(t.ownerUserId)]
+  (t) => [uniqueIndex("accounts_owner_uidx").on(t.ownerUserId)]
 );
 
 export const subscriptions = pgTable(

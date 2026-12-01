@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { qualityColor, qualityLabel, statusColor, statusLabel, tierLabel, sendingLabel } from "@/lib/format";
+import { qualityColor, qualityLabel, statusColor, statusLabel, tierLabel, sendingLabel, blockCodeLabel } from "@/lib/format";
 
 type Conn = {
   id: string;
@@ -12,25 +12,32 @@ type Conn = {
   qualityRating: string | null;
   messagingTier: string | null;
   sendingHealth: string | null;
+  sendingBlockCode: string | null;
   tokenReady: boolean;
   webhookUrl: string | null;
   externalRef: string;
+  accountEmail?: string | null;
+  accountName?: string | null;
 };
 
 export default function Conexiones() {
   const [conns, setConns] = useState<Conn[]>([]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [all, setAll] = useState(false);
 
-  async function load() {
-    const r = await fetch("/api/connections").then((x) => x.json());
+  const load = useCallback(async () => {
+    setLoading(true);
+    const r = await fetch(`/api/connections${all ? "?scope=all" : ""}`).then((x) => x.json());
     setConns(r.data || []);
+    setIsAdmin(!!r.isAdmin);
     setLoading(false);
-  }
+  }, [all]);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
 
   async function adopt() {
     setMsg("Importando…");
@@ -49,9 +56,16 @@ export default function Conexiones() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Conexiones</h1>
-          <p className="text-sm text-slate-500">Un número por tarjeta. Entra para ver la radiografía.</p>
+          <p className="text-sm text-slate-500">
+            {all ? "Todas las cuentas (admin)." : "Un número por tarjeta. Entra para ver la radiografía."}
+          </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {isAdmin && (
+            <button onClick={() => setAll((v) => !v)} className="btn-ghost">
+              {all ? "Ver solo mías" : "Ver todas las cuentas"}
+            </button>
+          )}
           <button onClick={adopt} className="btn-ghost">Importar existente</button>
           <Link href="/app/conectar" className="btn-primary">Conectar número</Link>
         </div>
@@ -62,9 +76,7 @@ export default function Conexiones() {
       {loading ? (
         <p className="mt-6 text-sm text-slate-500">Cargando…</p>
       ) : conns.length === 0 ? (
-        <div className="card mt-6 p-6 text-sm text-slate-600">
-          No hay conexiones todavía.
-        </div>
+        <div className="card mt-6 p-6 text-sm text-slate-600">No hay conexiones todavía.</div>
       ) : (
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {conns.map((c) => (
@@ -76,10 +88,18 @@ export default function Conexiones() {
                 </div>
                 <span className={`badge ${statusColor(c.status)}`}>{statusLabel(c.status)}</span>
               </div>
-              <div className="mt-3 space-y-2 text-xs">
+              {all && (
+                <div className="mt-1 truncate text-xs text-slate-400">
+                  Cuenta: {c.accountEmail || c.accountName || "—"}
+                </div>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2 text-xs">
                 <span className={`badge ${qualityColor(c.qualityRating)}`}>Calidad: {qualityLabel(c.qualityRating)}</span>
                 <span className="badge border-slate-200 bg-slate-50 text-slate-600">{tierLabel(c.messagingTier)}</span>
                 <span className="badge border-slate-200 bg-slate-50 text-slate-600">{sendingLabel(c.sendingHealth)}</span>
+                {c.sendingBlockCode && (
+                  <span className="badge border-amber-200 bg-amber-50 text-amber-700">{blockCodeLabel(c.sendingBlockCode)}</span>
+                )}
                 {!c.tokenReady && <span className="badge border-amber-200 bg-amber-50 text-amber-700">Sin token</span>}
               </div>
               <div className="mt-3 truncate text-xs text-slate-500">Webhook: {c.webhookUrl || "sin definir"}</div>

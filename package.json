@@ -11,6 +11,7 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@clerk/localizations": "^4.28.0",
     "@clerk/nextjs": "^7.10.11",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.38.3",

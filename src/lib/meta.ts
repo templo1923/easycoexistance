@@ -129,9 +129,15 @@ export async function createTemplate(
   return json;
 }
 
-export async function deleteTemplate(base: string, token: string, wabaId: string, name: string) {
+export async function deleteTemplate(
+  base: string,
+  token: string,
+  wabaId: string,
+  opts: { name: string; hsmId?: string | null }
+) {
   const url = new URL(`${base.replace(/\/$/, "")}/${wabaId}/message_templates`);
-  url.searchParams.set("name", name);
+  if (opts.hsmId) url.searchParams.set("hsm_id", opts.hsmId);
+  else url.searchParams.set("name", opts.name);
   url.searchParams.set("access_token", token);
   const res = await fetch(url, { method: "DELETE" });
   const json: any = await res.json().catch(() => ({}));

@@ -10,6 +10,7 @@ import {
   statusLabel,
   tierLabel,
   sendingLabel,
+  blockCodeLabel,
   formatDate,
 } from "@/lib/format";
 
@@ -148,6 +149,13 @@ function Resumen({ conn }: { conn: Conn }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      {conn.sendingBlockCode === "141006" && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 lg:col-span-2">
+          Meta restringió el envío de este número (<b>141006</b>). Es común en números nuevos o de prueba; el
+          panel sigue funcionando, pero los mensajes iniciados por la empresa fallarán hasta que Meta libere la
+          restricción.
+        </div>
+      )}
       <div className="card p-5">
         <h2 className="font-semibold">Datos del número</h2>
         <div className="mt-2">
@@ -167,7 +175,7 @@ function Resumen({ conn }: { conn: Conn }) {
           <Row label="Calidad" value={qualityLabel(conn.qualityRating)} />
           <Row label="Límite" value={tierLabel(conn.messagingTier)} />
           <Row label="Envío" value={sendingLabel(conn.sendingHealth)} />
-          <Row label="Código de bloqueo" value={conn.sendingBlockCode} />
+          <Row label="Código de bloqueo" value={blockCodeLabel(conn.sendingBlockCode)} />
           <Row label="Token listo" value={conn.tokenReady ? "Sí" : "No"} />
           <Row label="Inbound" value={conn.inboundMode} />
           <Row label="Conectado" value={formatDate(conn.connectedAt)} />
@@ -274,15 +282,42 @@ function Salud({ conn }: { conn: Conn }) {
 function PlantillasTab({ id }: { id: string }) {
   const [rows, setRows] = useState<any[]>([]);
   const [msg, setMsg] = useState("Cargando…");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const j = await getJson(`/api/connections/${id}/templates`);
+      setRows(
+        [...(j.data || [])].sort((a, b) =>
+          a.name === b.name ? a.language.localeCompare(b.language) : a.name.localeCompare(b.name)
+        )
+      );
+      setMsg(j.synced ? "" : "Mostrando cache: no se pudo sincronizar con Meta.");
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  }, [id]);
 
   useEffect(() => {
-    getJson(`/api/connections/${id}/templates`)
-      .then((j) => {
-        setRows(j.data || []);
-        setMsg(j.synced ? "" : "Mostrando cache: no se pudo sincronizar con Meta.");
-      })
-      .catch((e) => setMsg((e as Error).message));
-  }, [id]);
+    load();
+  }, [load]);
+
+  async function remove(t: any) {
+    if (!window.confirm(`¿Eliminar la plantilla "${t.name}" (${t.language}) en Meta? Es definitivo.`)) return;
+    setBusy(t.id);
+    setMsg("");
+    try {
+      await getJson(
+        `/api/connections/${id}/templates/${encodeURIComponent(t.name)}?language=${encodeURIComponent(t.language)}`,
+        { method: "DELETE" }
+      );
+      await load();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   return (
     <div className="card p-5">
@@ -298,9 +333,16 @@ function PlantillasTab({ id }: { id: string }) {
               <div className="font-medium">{t.name}</div>
               <div className="text-xs text-slate-500">{t.language} · {t.category}</div>
             </div>
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
               <span className="badge border-slate-200 bg-slate-50 text-slate-600">{t.status || "—"}</span>
               {t.qualityScore && <span className={`badge ${qualityColor(t.qualityScore)}`}>{t.qualityScore}</span>}
+              <button
+                onClick={() => remove(t)}
+                disabled={busy === t.id}
+                className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50"
+              >
+                {busy === t.id ? "Eliminando…" : "Eliminar"}
+              </button>
             </div>
           </div>
         ))}

@@ -1,19 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { formatDate } from "@/lib/format";
 
 export default function Alertas() {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [all, setAll] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const j = await fetch(`/api/alerts${all ? "?scope=all" : ""}`).then((r) => r.json());
+    setRows(j.data || []);
+    setIsAdmin(!!j.isAdmin);
+    setLoading(false);
+  }, [all]);
 
   useEffect(() => {
-    fetch("/api/alerts")
-      .then((r) => r.json())
-      .then((j) => setRows(j.data || []))
-      .finally(() => setLoading(false));
-  }, []);
+    load();
+  }, [load]);
 
   const color = (sev: string) =>
     sev === "critical"
@@ -24,8 +31,19 @@ export default function Alertas() {
 
   return (
     <div className="mx-auto max-w-4xl">
-      <h1 className="text-2xl font-bold">Alertas</h1>
-      <p className="text-sm text-slate-500">Problemas activos de todas tus conexiones.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Alertas</h1>
+          <p className="text-sm text-slate-500">
+            {all ? "Problemas activos de todas las cuentas (admin)." : "Problemas activos de todas tus conexiones."}
+          </p>
+        </div>
+        {isAdmin && (
+          <button onClick={() => setAll((v) => !v)} className="btn-ghost">
+            {all ? "Ver solo mías" : "Ver todas las cuentas"}
+          </button>
+        )}
+      </div>
 
       {loading ? (
         <p className="mt-4 text-sm text-slate-500">Cargando…</p>
@@ -40,6 +58,9 @@ export default function Alertas() {
                 <span className={`badge ${color(a.severity)}`}>{a.severity}</span>
               </div>
               <p className="mt-1 text-sm text-slate-600">{a.message}</p>
+              {all && a.accountEmail && (
+                <p className="mt-1 text-xs text-slate-400">Cuenta: {a.accountEmail}</p>
+              )}
               <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
                 <span>{formatDate(a.createdAt)}</span>
                 {a.connectionId && (

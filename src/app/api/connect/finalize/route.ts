@@ -1,10 +1,10 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { requireAccount } from "@/lib/auth";
 import { fail, handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { connections } from "@/lib/db/schema";
 import { easy } from "@/lib/easy";
-import { easyToRow, makeExternalRef, recomputeAlerts } from "@/lib/connections";
+import { easyToRow, makeExternalRef, ownsExternalRef, recomputeAlerts } from "@/lib/connections";
 import { encrypt } from "@/lib/crypto";
 
 export const runtime = "nodejs";
@@ -20,16 +20,29 @@ export async function POST(req: Request) {
     if (session.status === "cancelled") return fail("La conexión fue cancelada", 400);
     if (session.status === "expired") return fail("La sesión expiró, vuelve a intentar", 400);
 
+    const externalRef = session.external_ref || body.external_ref;
+    if (!ownsExternalRef(account.id, externalRef)) {
+      return fail("Esta sesión no pertenece a tu cuenta", 403);
+    }
+
     const easyConnectionId = session.connection_id || body.connection_id;
     if (!easyConnectionId) return fail("La sesión aún no tiene connection_id", 409);
 
-    const full = await easy.getConnection(easyConnectionId, true);
-    const externalRef = session.external_ref || body.external_ref || makeExternalRef(account.id);
+    const db = getDb();
+    const [owned] = await db
+      .select({ id: connections.id, accountId: connections.accountId })
+      .from(connections)
+      .where(eq(connections.easyConnectionId, easyConnectionId))
+      .limit(1);
+    if (owned && owned.accountId !== account.id) {
+      return fail("Ese número ya está vinculado a otra cuenta", 409);
+    }
 
+    const full = await easy.getConnection(easyConnectionId, true);
     const row = easyToRow(account.id, full, externalRef);
     const verifyToken: string | undefined = body.webhook_verify_token?.trim() || undefined;
 
-    const [saved] = await getDb()
+    const [saved] = await db
       .insert(connections)
       .values({
         ...row,
@@ -56,12 +69,19 @@ export async function POST(req: Request) {
 
 export async function GET(req: Request) {
   try {
-    await requireAccount();
+    const account = await requireAccount();
     const sessionId = new URL(req.url).searchParams.get("session");
     if (!sessionId) return fail("Falta session");
     const session = await easy.getSession(sessionId);
+    if (!ownsExternalRef(account.id, session.external_ref)) {
+      return fail("Esta sesión no pertenece a tu cuenta", 403);
+    }
     const existing = session.connection_id
-      ? await getDb().select().from(connections).where(eq(connections.easyConnectionId, session.connection_id)).limit(1)
+      ? await getDb()
+          .select()
+          .from(connections)
+          .where(and(eq(connections.easyConnectionId, session.connection_id), eq(connections.accountId, account.id)))
+          .limit(1)
       : [];
     return ok({ session, connectionId: existing[0]?.id ?? null });
   } catch (e) {

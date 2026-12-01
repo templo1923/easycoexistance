@@ -14,21 +14,37 @@ Next.js 15 · TypeScript · Tailwind · Clerk · Drizzle ORM · Postgres (Supaba
 1. Crea un proyecto en https://supabase.com.
 2. Ve a **Project Settings → Database → Connection string → URI**.
 3. Copia la cadena del **pooler** (puerto `6543`) y reemplaza `[YOUR-PASSWORD]`.
-   - Para Drizzle con `postgres.js` funciona con `?pgbouncer=true` o sin él; el cliente ya usa `prepare: false`.
-4. Opcional: ejecuta `db/schema.sql` en el **SQL Editor** o usa `npm run db:push`.
+   - El cliente ya usa `prepare: false`, que es lo que necesita el transaction pooler.
+4. En el **SQL Editor**, ejecuta en orden:
+   - `db/migrations/0000_curvy_fenris.sql` (tablas)
+   - `db/migrations/0001_faulty_lady_ursula.sql` (índice único de cuentas)
 
 ### 2. Clerk
 
-1. Crea una app en https://dashboard.clerk.com.
+1. Crea una app en https://dashboard.clerk.com (tipo **Consumer**).
 2. Activa **Google** en Social connections.
 3. Copia `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` y `CLERK_SECRET_KEY`.
+4. Desactiva **Attack protection → Bot protection** para evitar la pantalla negra de `protect-check`.
 
 ### 3. Variables de entorno
 
-Copia `.env.example` a `.env.local` y completa:
+Copia `.env.example` a `.env.local` y completa. En Vercel agrega las mismas:
 
-```bash
-cp .env.example .env.local
+```
+EASYCOEXISTENCE_API_KEY
+EASY_BASE_URL
+APP_URL
+ENCRYPTION_KEY
+CRON_SECRET
+ADMIN_EMAILS            # tu correo, separado por coma si hay varios
+DATABASE_URL
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+CLERK_SECRET_KEY
+NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
+NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
+NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/app
+NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/app
+EASY_EVENTS_SECRET      # opcional
 ```
 
 Genera la clave de cifrado:
@@ -37,56 +53,57 @@ Genera la clave de cifrado:
 openssl rand -base64 32
 ```
 
-### 4. Base de datos
+### 4. Desarrollo
 
 ```bash
 npm install
-npm run db:push     # crea las tablas
-```
-
-### 5. Desarrollo
-
-```bash
 npm run dev
 ```
 
 Abre http://localhost:3000.
 
-### 6. Vercel
+### 5. Vercel
 
-1. Importa el repo en Vercel.
-2. Agrega las mismas variables de entorno (más `APP_URL` con el dominio final).
+1. Importa el repo en Vercel (root del repo, sin subcarpeta).
+2. Agrega las variables de entorno y **redeploy**.
 3. Configura el **Events URL** de Easy apuntando a `https://<dominio>/api/webhooks/easy`.
    Easy devuelve un `signing_secret` una sola vez: guárdalo en `EASY_EVENTS_SECRET`.
-4. El cron de `vercel.json` sincroniza cada 6 horas (requiere `CRON_SECRET`).
+4. `vercel.json` deja el cron **diario** (plan Hobby). Para cada 6h usa un cron externo
+   (cron-job.org) con `Authorization: Bearer <CRON_SECRET>`.
 
-## Flujo
+## Cuentas y aislamiento (multi-tenant)
 
-1. El usuario crea cuenta (Clerk) y paga (fase 4).
-2. En `/app/conectar` define webhook + verify token de **su** panel (opcional).
-3. Se crea una sesión en Easy y se redirige al hosted connect link.
-4. Al volver a `/app/connect/return` se guarda la conexión y sus credenciales.
-5. El panel muestra la radiografía del número.
+- Clerk entrega un `userId`. La tabla `accounts` lo mapea 1:1 (`owner_user_id`, índice único)
+  y se crea sola en el primer login.
+- Cada `connection` pertenece a un `account_id`.
+- Los listados filtran por cuenta y `requireConnection()` valida el dueño antes de leer,
+  editar, sincronizar, ver credenciales o borrar. Si otro usuario abre una URL directa recibe 404.
+- **Importar existente**: un usuario normal solo puede adoptar conexiones cuyo `external_ref`
+  tenga su prefijo (`acct_<8>_`). El admin (`ADMIN_EMAILS`) puede adoptar cualquiera.
+- El admin puede ver todas las cuentas con el switch "Ver todas las cuentas" en Conexiones y Alertas.
+- El webhook público `/api/webhooks/easy` solo actualiza por `easy_connection_id` enviado por Easy.
 
-## Conexión ya existente en Easy
+## Login
 
-Si ya tienes un número conectado en Easy (creado desde el dashboard, sin `external_ref`),
-entra a **Conexiones → Importar existente**. El backend lista `GET /connections` y adopta
-las que no estén en la base de datos, asignándolas a tu cuenta.
+- Registro abierto: cualquiera puede crear cuenta con Google.
+- Sin sesión, las páginas van a `/sign-in` (no al hosted de Clerk) y las APIs responden 401.
+- Si el correo no existe, Clerk muestra "no encontramos tu cuenta" con enlace a crear cuenta.
 
-> Nota: en producción con varios clientes, cada conexión se asigna a la cuenta que la creó.
-> La adopción es para migrar tus números actuales, no para exponer los de otros.
+## Plantillas
+
+Solo se listan, ordenan y eliminan (no se crean desde el panel).
+Eliminar borra la plantilla en Meta usando `hsm_id`; si no, por `name`. El cache local se poda
+en cada sincronización.
 
 ## Seguridad
 
 - La API key de Easy y los tokens nunca llegan al navegador.
 - `verify_token` se guarda cifrado (AES-256-GCM con `ENCRYPTION_KEY`).
 - El `access_token` no se guarda: se pide a Easy con `credentials=1` cuando se necesita.
-- Todas las rutas validan la cuenta del usuario y la propiedad de la conexión.
+- Rotar claves que hayan estado en el repo o en chats.
 
 ## Pendiente (siguientes fases)
 
-- Crear plantillas desde el panel (UI) — el endpoint ya existe.
-- Alertas con acciones y notificaciones.
-- Stripe (pago por conexión) y demo/garantía.
-- Pulido de UI y móvil.
+- Acciones de alertas (resolver/silenciar) y notificaciones.
+- Stripe (pago por conexión), demo y garantía.
+- Página de precios, dominio propio y pulido móvil.

@@ -1,9 +1,26 @@
 export const TIER_LABELS: Record<string, string> = {
+  TIER_250: "250 / día",
   TIER_1K: "1.000 / día",
+  TIER_2K: "2.000 / día",
   TIER_10K: "10.000 / día",
   TIER_100K: "100.000 / día",
   TIER_UNLIMITED: "Ilimitado",
 };
+
+export const BLOCK_CODE_LABELS: Record<string, string> = {
+  "141006": "Restringido por Meta",
+  "131031": "Cuenta bloqueada",
+  "131042": "Problema de pago",
+  "131048": "Límite por spam",
+  "130429": "Límite de velocidad",
+  "131056": "Límite de pares",
+  "131026": "Mensaje no entregable",
+};
+
+export function blockCodeLabel(code?: string | null) {
+  if (!code) return "—";
+  return BLOCK_CODE_LABELS[code] ? `${BLOCK_CODE_LABELS[code]} (${code})` : code;
+}
 
 export const QUALITY_LABELS: Record<string, string> = {
   GREEN: "Verde",
