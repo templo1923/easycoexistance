@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { UserButton } from "@clerk/nextjs";
+import { isAdmin, requireAccount } from "@/lib/auth";
 
-const nav = [
+const baseNav = [
   { href: "/app", label: "Inicio" },
   { href: "/app/conexiones", label: "Conexiones" },
   { href: "/app/plantillas", label: "Plantillas" },
@@ -10,7 +11,14 @@ const nav = [
   { href: "/app/ayuda", label: "Ayuda" },
 ];
 
-export default function PanelLayout({ children }: { children: React.ReactNode }) {
+export default async function PanelLayout({ children }: { children: React.ReactNode }) {
+  let admin = false;
+  try {
+    admin = isAdmin(await requireAccount());
+  } catch {}
+  const nav = admin
+    ? [...baseNav.slice(0, 4), { href: "/app/admin", label: "Admin" }, ...baseNav.slice(4)]
+    : baseNav;
   return (
     <div className="min-h-screen md:flex">
       <aside className="border-b border-slate-200 bg-white md:min-h-screen md:w-64 md:border-b-0 md:border-r">
