@@ -1,4 +1,4 @@
-# Coexis Panel o
+# Coexis Panel 
 
 Panel multi-tenant de conexiones WhatsApp (Coexistence) sobre la Partner API de EasyCoexistence.
 Los mensajes van directo de Meta al panel del cliente: este proyecto nunca los ve.
