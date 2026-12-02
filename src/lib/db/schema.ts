@@ -41,6 +41,23 @@ export const subscriptions = pgTable(
   (t) => [uniqueIndex("subscriptions_account_idx").on(t.accountId)]
 );
 
+export const tenants = pgTable(
+  "tenants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    externalRef: text("external_ref").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("tenants_account_ref_idx").on(t.accountId, t.externalRef),
+    index("tenants_account_idx").on(t.accountId, t.createdAt),
+  ]
+);
+
 export const connections = pgTable(
   "connections",
   {
@@ -48,6 +65,7 @@ export const connections = pgTable(
     accountId: uuid("account_id")
       .notNull()
       .references(() => accounts.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
 
     easyConnectionId: text("easy_connection_id").notNull().unique(),
     easyConnectSessionId: text("easy_connect_session_id"),
@@ -83,8 +101,54 @@ export const connections = pgTable(
   },
   (t) => [
     index("connections_account_idx").on(t.accountId),
+    index("connections_tenant_idx").on(t.tenantId),
     index("connections_waba_idx").on(t.wabaId),
     index("connections_status_idx").on(t.accountId, t.status),
+  ]
+);
+
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    prefix: text("prefix").notNull(),
+    keyHash: text("key_hash").notNull().unique(),
+    scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("api_keys_account_idx").on(t.accountId, t.revokedAt)]
+);
+
+export const onboardingLinks = pgTable(
+  "onboarding_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    token: text("token").notNull().unique(),
+    label: text("label"),
+    webhookUrl: text("webhook_url"),
+    webhookVerifyTokenEnc: text("webhook_verify_token_enc"),
+    pendingExternalRef: text("pending_external_ref"),
+    pendingSessionId: text("pending_session_id"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    connectionId: uuid("connection_id").references(() => connections.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("onboarding_links_account_idx").on(t.accountId, t.createdAt),
+    index("onboarding_links_tenant_idx").on(t.tenantId, t.createdAt),
   ]
 );
 
@@ -198,6 +262,9 @@ export const paymentProviders = pgTable(
 );
 
 export type Connection = typeof connections.$inferSelect;
+export type Tenant = typeof tenants.$inferSelect;
+export type ApiKey = typeof apiKeys.$inferSelect;
+export type OnboardingLink = typeof onboardingLinks.$inferSelect;
 export type PaymentProvider = typeof paymentProviders.$inferSelect;
 export type Template = typeof templates.$inferSelect;
 export type Alert = typeof alerts.$inferSelect;

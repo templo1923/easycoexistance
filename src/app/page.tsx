@@ -115,6 +115,7 @@ export default function Landing() {
           <nav className="hidden items-center gap-8 text-sm text-muted md:flex">
             <a href="#como-funciona" className="hover:text-foreground">Cómo funciona</a>
             <a href="#privacidad" className="hover:text-foreground">Privacidad</a>
+            <a href="#plataforma" className="hover:text-foreground">API</a>
             <a href="#precio" className="hover:text-foreground">Precio</a>
             <a href="#faq" className="hover:text-foreground">FAQ</a>
           </nav>
@@ -297,11 +298,63 @@ export default function Landing() {
                 Si tienes un CRM, bot o SaaS, conecta los números de tus clientes sin convertirte en BSP
                 ni construir toda la infraestructura de onboarding.
               </p>
-              <a href="#precio" className="btn-ghost mt-5">
-                Ver modelo de precio
-              </a>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <Link href="/sign-up?redirect_url=/app/desarrolladores" className="btn-primary">
+                  Abrir Desarrolladores
+                  <ArrowUpRight className="size-4" />
+                </Link>
+                <a href="#precio" className="btn-ghost">
+                  Ver precio
+                </a>
+              </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section id="plataforma" className="mx-auto max-w-6xl px-6 py-24">
+        <div className="max-w-2xl">
+          <span className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Plataforma</span>
+          <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+            Onboarding, API y uso. Sin exponer tu operación.
+          </h2>
+          <p className="mt-4 text-muted">
+            Si vendes CRM, automatización o soporte, Coexis te da la capa que falta: enlaces para que cada
+            cliente conecte su número, una API v1 con scopes y métricas de conversación reportadas por Meta.
+          </p>
+        </div>
+        <div className="mt-12 grid gap-6 md:grid-cols-3">
+          <div className="card p-6">
+            <Code className="size-5 text-accent" />
+            <h3 className="mt-4 font-medium">API v1 con scopes</h3>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Crea clientes, lee conexiones y eventos con API keys propias. La clave de EasyCoexistence
+              nunca sale del servidor.
+            </p>
+          </div>
+          <div className="card p-6">
+            <Users className="size-5 text-accent" />
+            <h3 className="mt-4 font-medium">Enlaces de onboarding</h3>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Tu cliente crea su cuenta, conecta el número y ve su panel. Tú conservas la relación y el
+              tenant para tu integración.
+            </p>
+          </div>
+          <div className="card p-6">
+            <Activity className="size-5 text-accent" />
+            <h3 className="mt-4 font-medium">Uso sin leer mensajes</h3>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Conversaciones por categoría, día y número desde Meta Conversation Analytics. Coexis no
+              recibe el contenido.
+            </p>
+          </div>
+        </div>
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          <Link href="/sign-up?redirect_url=/app/desarrolladores" className="btn-primary">
+            Explorar la API
+            <ArrowUpRight className="size-4" />
+          </Link>
+          <span className="text-xs text-muted">Disponible en el panel, sección Desarrolladores.</span>
         </div>
       </section>
 
@@ -426,18 +479,61 @@ export default function Landing() {
           </p>
         </div>
         <div className="mt-12 grid gap-6 md:grid-cols-3">
-          {[
-            ["Por número activo", "Pagas solo por los números que tienes conectados en el panel.", "Sin packs ni mínimos."],
-            ["Sin markup de mensajes", "Meta factura las conversaciones a tu cuenta según su tarifa.", "Coexis no intermedia."],
-            ["Cancela cuando quieras", "Desconecta un número y deja de pagarlo.", "Sin contratos largos."],
-          ].map(([title, body, note]) => (
-            <div key={title} className="card p-6">
-              <h3 className="font-medium">{title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted">{body}</p>
-              <p className="mt-4 text-xs text-muted">{note}</p>
-            </div>
-          ))}
+          <div className="card flex flex-col p-6">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">Individual</p>
+            <h3 className="mt-2 font-display text-xl font-semibold">Tu negocio</h3>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Panel completo para tus propios números, con alertas, plantillas y uso.
+            </p>
+            <ul className="mt-4 space-y-2 text-sm text-muted">
+              {["Números ilimitados conectados", "Monitoreo y alertas", "Uso por Meta Analytics"].map((item) => (
+                <li key={item} className="flex items-center gap-2">
+                  <Check className="size-4 text-accent" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <Link href="/sign-up" className="btn-primary mt-6">Empezar</Link>
+          </div>
+          <div className="card flex flex-col border-accent/40 p-6">
+            <p className="text-xs font-semibold uppercase tracking-wider text-accent">Agencia</p>
+            <h3 className="mt-2 font-display text-xl font-semibold">Varios clientes</h3>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Separa clientes con tenants, enlaces de onboarding y una vista clara por número.
+            </p>
+            <ul className="mt-4 space-y-2 text-sm text-muted">
+              {["Clientes y enlaces ilimitados", "Panel para cada cliente final", "API v1 y webhooks"].map((item) => (
+                <li key={item} className="flex items-center gap-2">
+                  <Check className="size-4 text-accent" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <Link href="/sign-up?redirect_url=/app/desarrolladores" className="btn-primary mt-6">
+              Abrir Desarrolladores
+            </Link>
+          </div>
+          <div className="card flex flex-col p-6">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">Plataforma</p>
+            <h3 className="mt-2 font-display text-xl font-semibold">A medida</h3>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              Para CRMs y SaaS con volumen alto que necesitan integración, soporte y acuerdos propios.
+            </p>
+            <ul className="mt-4 space-y-2 text-sm text-muted">
+              {["Scopes y límites acordados", "Soporte de integración", "Facturación a medida"].map((item) => (
+                <li key={item} className="flex items-center gap-2">
+                  <Check className="size-4 text-accent" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <Link href="/app/ayuda" className="btn-ghost mt-6">Hablar con soporte</Link>
+          </div>
         </div>
+        <p className="mt-5 text-xs text-muted">
+          El pago es por número activo al mes. Los costos de conversación los cobra Meta directamente, sin
+          markup de Coexis.
+        </p>
         <div className="mt-8 flex flex-wrap items-center gap-2">
           <Link href="/sign-up" className="btn-primary">
             Empezar

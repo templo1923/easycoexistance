@@ -104,6 +104,53 @@ export async function getHealth(base: string, token: string, phoneNumberId: stri
   };
 }
 
+export type ConversationAnalytics = {
+  conversation_analytics?: {
+    data?: Array<{
+      start?: number;
+      end?: number;
+      conversation_analytics?: {
+        conversation_categories?: Array<{
+          conversation_category?: string;
+          conversation_types?: Array<{
+            conversation_type?: string;
+            conversation_dimensions?: Array<{
+              conversation_direction?: string;
+              conversation?: { conversation_count?: number; cost?: number };
+              conversation_count?: number;
+              cost?: number;
+            }>;
+          }>;
+        }>;
+      };
+    }>;
+  };
+  data?: unknown[];
+};
+
+export async function getConversationAnalytics(
+  base: string,
+  token: string,
+  wabaId: string,
+  opts: {
+    start: number;
+    end: number;
+    granularity?: "HALF_HOUR" | "DAILY" | "MONTHLY";
+    phoneNumbers?: string[];
+  }
+) {
+  const granularity = opts.granularity || "DAILY";
+  const phones = JSON.stringify(opts.phoneNumbers || []);
+  const fields = [
+    `conversation_analytics.start(${opts.start})`,
+    `end(${opts.end})`,
+    `granularity(${granularity})`,
+    `phone_numbers(${phones})`,
+    'dimensions(["CONVERSATION_CATEGORY"])',
+  ].join(".");
+  return metaGet<ConversationAnalytics>(base, token, `/${wabaId}`, { fields });
+}
+
 export async function listTemplates(base: string, token: string, wabaId: string) {
   return metaGet<{ data?: any[] }>(base, token, `/${wabaId}/message_templates`, {
     fields: "id,name,language,category,status,components,quality_score,rejected_reason,previous_category,parameter_format",

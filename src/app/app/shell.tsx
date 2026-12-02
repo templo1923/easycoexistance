@@ -7,6 +7,8 @@ import { UserButton } from "@clerk/nextjs";
 import {
   AlertTriangle,
   ArrowUpRight,
+  BarChart3,
+  Code2,
   CreditCard,
   Files,
   LayoutDashboard,
@@ -30,8 +32,13 @@ const generalNav: NavItem[] = [
 
 const monitorNav: NavItem[] = [
   { href: "/app/conexiones", label: "Conexiones", icon: Smartphone },
+  { href: "/app/uso", label: "Uso", icon: BarChart3 },
   { href: "/app/plantillas", label: "Plantillas", icon: Files },
   { href: "/app/alertas", label: "Alertas", icon: AlertTriangle },
+];
+
+const developerNav: NavItem[] = [
+  { href: "/app/desarrolladores", label: "Desarrolladores", icon: Code2 },
 ];
 
 const accountNav: NavItem[] = [
@@ -93,6 +100,7 @@ function NavGroups({
   const groups = [
     { label: null, items: generalNav },
     { label: "Monitoreo", items: monitorNav },
+    { label: "Desarrollo", items: developerNav },
     { label: "Cuenta", items: accountNav },
     ...(admin ? [{ label: "Plataforma", items: adminNav }] : []),
   ];

@@ -14,10 +14,12 @@ export function handleError(e: unknown) {
   const status =
     message === "UNAUTHORIZED"
       ? 401
-      : message === "NOT_FOUND"
-        ? 404
-        : err?.status && err.status >= 400 && err.status < 600
-          ? err.status
-          : 500;
+      : message === "FORBIDDEN"
+        ? 403
+        : message === "NOT_FOUND"
+          ? 404
+          : err?.status && err.status >= 400 && err.status < 600
+            ? err.status
+            : 500;
   return NextResponse.json({ error: message, code: err?.code, detail: err?.detail }, { status });
 }

@@ -7,6 +7,8 @@ const isProtected = createRouteMatcher([
   "/api/connect(.*)",
   "/api/overview(.*)",
   "/api/alerts(.*)",
+  "/api/usage(.*)",
+  "/api/developer(.*)",
   "/api/admin(.*)",
 ]);
 
