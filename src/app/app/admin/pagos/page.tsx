@@ -200,8 +200,8 @@ export default function AdminPagos() {
       <AdminTabs active="pagos" />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Pasarelas de pago</h1>
-          <p className="text-sm text-slate-500">
+          <h1 className="font-display text-2xl font-semibold tracking-tight">Pasarelas de pago</h1>
+          <p className="mt-1 text-sm text-muted">
             Activa, desactiva o agrega pasarelas. Los secretos se guardan cifrados y no se muestran.
           </p>
         </div>
@@ -215,7 +215,7 @@ export default function AdminPagos() {
           <h2 className="font-semibold">{editing ? "Editar pasarela" : "Nueva pasarela"}</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
-              <span className="text-slate-600">Nombre</span>
+              <span className="text-muted">Nombre</span>
               <input
                 required
                 value={form.name}
@@ -225,7 +225,7 @@ export default function AdminPagos() {
               />
             </label>
             <label className="text-sm">
-              <span className="text-slate-600">Tipo</span>
+              <span className="text-muted">Tipo</span>
               <select
                 value={form.kind}
                 onChange={(e) => changeKind(e.target.value)}
@@ -237,7 +237,7 @@ export default function AdminPagos() {
               </select>
             </label>
             <label className="text-sm">
-              <span className="text-slate-600">País</span>
+              <span className="text-muted">País</span>
               <input
                 value={form.country}
                 onChange={(e) => setForm({ ...form, country: e.target.value.toUpperCase().slice(0, 2) })}
@@ -245,7 +245,7 @@ export default function AdminPagos() {
               />
             </label>
             <label className="text-sm">
-              <span className="text-slate-600">Moneda</span>
+              <span className="text-muted">Moneda</span>
               <input
                 value={form.currency}
                 onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase().slice(0, 3) })}
@@ -253,7 +253,7 @@ export default function AdminPagos() {
               />
             </label>
             <label className="text-sm">
-              <span className="text-slate-600">Orden</span>
+              <span className="text-muted">Orden</span>
               <input
                 type="number"
                 min={0}
@@ -285,11 +285,11 @@ export default function AdminPagos() {
 
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <div>
-              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Datos públicos</h3>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-muted">Datos públicos</h3>
               <div className="mt-2 space-y-2">
                 {preset.public.map((f) => (
                   <label key={f.key} className="block text-sm">
-                    <span className="text-slate-600">{f.label}</span>
+                    <span className="text-muted">{f.label}</span>
                     <input
                       value={form.publicConfig[f.key] || ""}
                       onChange={(e) =>
@@ -302,14 +302,14 @@ export default function AdminPagos() {
               </div>
             </div>
             <div>
-              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Secretos</h3>
-              <p className="text-xs text-slate-500">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-muted">Secretos</h3>
+              <p className="text-xs text-muted">
                 {editing ? "Déjalos vacíos para conservar los actuales." : "Se guardan cifrados."}
               </p>
               <div className="mt-2 space-y-2">
                 {preset.secret.map((f) => (
                   <label key={f.key} className="block text-sm">
-                    <span className="text-slate-600">{f.label}</span>
+                    <span className="text-muted">{f.label}</span>
                     <input
                       type="password"
                       value={form.secretConfig[f.key] || ""}
@@ -335,9 +335,9 @@ export default function AdminPagos() {
       )}
 
       {loading ? (
-        <p className="mt-5 text-sm text-slate-500">Cargando…</p>
+        <p className="mt-5 text-sm text-muted">Cargando…</p>
       ) : rows.length === 0 ? (
-        <div className="card mt-5 p-6 text-sm text-slate-600">
+        <div className="card mt-5 p-6 text-sm text-muted">
           No hay pasarelas configuradas. Crea Wompi, Bold, Bre-B o dLocal Go cuando tengas las llaves.
         </div>
       ) : (
@@ -348,11 +348,11 @@ export default function AdminPagos() {
                 onClick={() => toggle(p)}
                 aria-label={p.enabled ? "Desactivar" : "Activar"}
                 className={`relative h-6 w-11 shrink-0 rounded-full transition ${
-                  p.enabled ? "bg-emerald-600" : "bg-slate-300"
+                  p.enabled ? "bg-emerald-600" : "bg-border"
                 }`}
               >
                 <span
-                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
+                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-background transition-all ${
                     p.enabled ? "left-[22px]" : "left-0.5"
                   }`}
                 />
@@ -360,10 +360,10 @@ export default function AdminPagos() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold">{p.name}</span>
-                  <span className="badge border-slate-200 bg-slate-50 text-slate-600">
+                  <span className="badge border-border bg-surface-2 text-muted">
                     {(PRESETS[p.kind]?.label) || p.kind}
                   </span>
-                  <span className="badge border-slate-200 bg-slate-50 text-slate-600">
+                  <span className="badge border-border bg-surface-2 text-muted">
                     {p.country} · {p.currency}
                   </span>
                   <span

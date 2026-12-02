@@ -46,11 +46,11 @@ function ReturnInner() {
   return (
     <div className="mx-auto max-w-xl">
       <div className="card p-6 text-center">
-        {state === "loading" && <p className="text-slate-600">Finalizando conexión…</p>}
+        {state === "loading" && <p className="text-muted">Finalizando conexión…</p>}
         {state === "ok" && (
           <>
-            <h1 className="text-xl font-bold text-emerald-700">Conexión lista</h1>
-            <p className="mt-2 text-sm text-slate-600">El número quedó registrado en tu panel.</p>
+            <h1 className="font-display text-xl font-semibold text-accent">Conexión lista</h1>
+            <p className="mt-2 text-sm text-muted">El número quedó registrado en tu panel.</p>
             <Link href={connectionId ? `/app/conexiones/${connectionId}` : "/app/conexiones"} className="btn-primary mt-4">
               Ver radiografía
             </Link>
@@ -58,8 +58,8 @@ function ReturnInner() {
         )}
         {state === "error" && (
           <>
-            <h1 className="text-xl font-bold text-red-600">No se pudo completar</h1>
-            <p className="mt-2 text-sm text-slate-600">{message}</p>
+            <h1 className="font-display text-xl font-semibold text-red-600">No se pudo completar</h1>
+            <p className="mt-2 text-sm text-muted">{message}</p>
             <Link href="/app/conectar" className="btn-ghost mt-4">Intentar de nuevo</Link>
           </>
         )}
@@ -70,7 +70,7 @@ function ReturnInner() {
 
 export default function ConnectReturn() {
   return (
-    <Suspense fallback={<p className="text-sm text-slate-500">Cargando…</p>}>
+    <Suspense fallback={<p className="text-sm text-muted">Cargando…</p>}>
       <ReturnInner />
     </Suspense>
   );

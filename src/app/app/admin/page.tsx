@@ -74,17 +74,17 @@ export default function AdminCuentas() {
       <AdminTabs active="cuentas" />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Admin · Cuentas</h1>
-          <p className="text-sm text-slate-500">Usuarios registrados, con y sin números conectados.</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight">Admin · Cuentas</h1>
+          <p className="mt-1 text-sm text-muted">Usuarios registrados, con y sin números conectados.</p>
         </div>
         <button onClick={load} className="btn-ghost">Refrescar</button>
       </div>
 
       <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="card p-4"><div className="text-xs text-slate-500">Cuentas</div><div className="text-2xl font-bold">{totals.cuentas}</div></div>
-        <div className="card p-4"><div className="text-xs text-slate-500">Con conexiones</div><div className="text-2xl font-bold">{totals.con}</div></div>
-        <div className="card p-4"><div className="text-xs text-slate-500">Sin conexiones</div><div className="text-2xl font-bold">{totals.sin}</div></div>
-        <div className="card p-4"><div className="text-xs text-slate-500">Conexiones totales</div><div className="text-2xl font-bold">{totals.conexiones}</div></div>
+        <div className="card p-4"><div className="text-xs text-muted">Cuentas</div><div className="text-2xl font-bold">{totals.cuentas}</div></div>
+        <div className="card p-4"><div className="text-xs text-muted">Con conexiones</div><div className="text-2xl font-bold">{totals.con}</div></div>
+        <div className="card p-4"><div className="text-xs text-muted">Sin conexiones</div><div className="text-2xl font-bold">{totals.sin}</div></div>
+        <div className="card p-4"><div className="text-xs text-muted">Conexiones totales</div><div className="text-2xl font-bold">{totals.conexiones}</div></div>
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
@@ -103,7 +103,7 @@ export default function AdminCuentas() {
             key={k}
             onClick={() => setFilter(k)}
             className={`rounded-full px-3 py-1.5 text-xs font-bold ${
-              filter === k ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"
+              filter === k ? "bg-foreground text-background" : "bg-surface-2 text-muted"
             }`}
           >
             {label}
@@ -113,14 +113,14 @@ export default function AdminCuentas() {
 
       {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
       {loading ? (
-        <p className="mt-4 text-sm text-slate-500">Cargando…</p>
+        <p className="mt-4 text-sm text-muted">Cargando…</p>
       ) : filtered.length === 0 ? (
-        <div className="card mt-4 p-6 text-sm text-slate-600">No hay cuentas con ese filtro.</div>
+        <div className="card mt-4 p-6 text-sm text-muted">No hay cuentas con ese filtro.</div>
       ) : (
         <div className="mt-5 overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead>
-              <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+              <tr className="border-b border-border text-xs uppercase tracking-wide text-muted">
                 <th className="py-2 pr-4">Cuenta</th>
                 <th className="py-2 pr-4">Conexiones</th>
                 <th className="py-2 pr-4">Alertas</th>
@@ -131,10 +131,10 @@ export default function AdminCuentas() {
             </thead>
             <tbody>
               {filtered.map((r) => (
-                <tr key={r.id} className="border-b border-slate-100">
+                <tr key={r.id} className="border-b border-border">
                   <td className="py-3 pr-4">
                     <div className="font-semibold">{r.name || "Sin nombre"}</div>
-                    <div className="text-xs text-slate-500">{r.email || "sin correo"}</div>
+                    <div className="text-xs text-muted">{r.email || "sin correo"}</div>
                   </td>
                   <td className="py-3 pr-4">
                     {r.connections === 0 ? (
@@ -149,11 +149,11 @@ export default function AdminCuentas() {
                     {r.openAlerts > 0 ? (
                       <span className="badge border-red-200 bg-red-50 text-red-700">{r.openAlerts}</span>
                     ) : (
-                      <span className="text-slate-400">—</span>
+                      <span className="text-muted">—</span>
                     )}
                   </td>
-                  <td className="py-3 pr-4 text-slate-600">{formatDate(r.lastSyncedAt)}</td>
-                  <td className="py-3 pr-4 text-slate-600">{formatDate(r.createdAt)}</td>
+                  <td className="py-3 pr-4 text-muted">{formatDate(r.lastSyncedAt)}</td>
+                  <td className="py-3 pr-4 text-muted">{formatDate(r.createdAt)}</td>
                   <td className="py-3 text-right">
                     <Link href={`/app/admin/cuentas/${r.id}`} className="btn-ghost">Ver panel</Link>
                   </td>

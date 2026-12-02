@@ -51,8 +51,8 @@ async function getJson(url: string, init?: RequestInit) {
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-slate-100 py-2 last:border-0">
-      <span className="text-sm text-slate-500">{label}</span>
+    <div className="flex items-start justify-between gap-4 border-b border-border py-2 last:border-0">
+      <span className="text-sm text-muted">{label}</span>
       <span className="break-all text-right text-sm font-medium">{value ?? "—"}</span>
     </div>
   );
@@ -142,16 +142,16 @@ export default function Detalle() {
   }
 
   if (error) return <p className="text-sm text-red-600">{error}</p>;
-  if (!conn) return <p className="text-sm text-slate-500">Cargando…</p>;
+  if (!conn) return <p className="text-sm text-muted">Cargando…</p>;
 
   return (
     <div className="mx-auto max-w-5xl">
-      <Link href="/app/conexiones" className="text-sm text-slate-500 hover:underline">← Conexiones</Link>
+      <Link href="/app/conexiones" className="text-sm text-muted hover:underline">← Conexiones</Link>
 
       <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">{conn.displayName || "Sin nombre"}</h1>
-          <p className="text-sm text-slate-500">{conn.phone || "—"} · {conn.externalRef}</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight">{conn.displayName || "Sin nombre"}</h1>
+          <p className="mt-1 text-sm text-muted">{conn.phone || "—"} · {conn.externalRef}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <span className={`badge ${statusColor(conn.status)}`}>{statusLabel(conn.status)}</span>
@@ -175,15 +175,15 @@ export default function Detalle() {
           {busy === "delete" ? "Eliminando…" : "Eliminar del panel"}
         </button>
       </div>
-      {notice && <p className="mt-2 text-sm text-slate-600">{notice}</p>}
+      {notice && <p className="mt-2 text-sm text-muted">{notice}</p>}
 
-      <div className="mt-5 flex gap-1 overflow-x-auto border-b border-slate-200">
+      <div className="mt-5 flex gap-1 overflow-x-auto border-b border-border">
         {TABS.map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
             className={`whitespace-nowrap px-4 py-2 text-sm font-semibold ${
-              tab === t ? "border-b-2 border-emerald-600 text-emerald-700" : "text-slate-500 hover:text-slate-800"
+              tab === t ? "border-b-2 border-accent text-accent" : "text-muted hover:text-foreground"
             }`}
           >
             {t}
@@ -268,9 +268,9 @@ function Resumen({ conn }: { conn: Conn }) {
               ["Graph API Base", creds.graph_api_base],
               ["Send Endpoint", creds.send_endpoint],
             ].map(([k, v]) => (
-              <div key={k} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2">
+              <div key={k} className="flex items-center justify-between gap-3 rounded-lg bg-surface-2 px-3 py-2">
                 <div>
-                  <div className="text-xs font-semibold text-slate-500">{k}</div>
+                  <div className="text-xs font-semibold text-muted">{k}</div>
                   <div className="break-all text-sm">{v || "—"}</div>
                 </div>
                 {v && <Copy value={v} />}
@@ -295,7 +295,7 @@ function Salud({ conn }: { conn: Conn }) {
       .finally(() => setLoading(false));
   }, [conn.id]);
 
-  if (loading) return <p className="text-sm text-slate-500">Consultando Meta…</p>;
+  if (loading) return <p className="text-sm text-muted">Consultando Meta…</p>;
   if (err) return <div className="card p-5 text-sm text-red-600">{err}</div>;
 
   const phone = data?.phone || {};
@@ -402,7 +402,7 @@ function PlantillasTab({ id }: { id: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Plantillas</h2>
         <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-500">{rows.length} en total</span>
+          <span className="text-xs text-muted">{rows.length} en total</span>
           <button onClick={load} className="btn-ghost">Actualizar</button>
         </div>
       </div>
@@ -411,7 +411,7 @@ function PlantillasTab({ id }: { id: string }) {
         <button
           onClick={() => setFilter("all")}
           className={`rounded-full px-3 py-1 text-xs font-semibold ${
-            filter === "all" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"
+            filter === "all" ? "bg-foreground text-background" : "bg-surface-2 text-muted"
           }`}
         >
           Todas ({rows.length})
@@ -421,7 +421,7 @@ function PlantillasTab({ id }: { id: string }) {
             key={s}
             onClick={() => setFilter(s)}
             className={`rounded-full px-3 py-1 text-xs font-semibold ${
-              filter === s ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"
+              filter === s ? "bg-foreground text-background" : "bg-surface-2 text-muted"
             }`}
           >
             {templateStatusLabel(s)} ({counts[s] || 0})
@@ -429,13 +429,13 @@ function PlantillasTab({ id }: { id: string }) {
         ))}
       </div>
 
-      {msg && <p className="mt-2 text-sm text-slate-500">{msg}</p>}
-      <div className="mt-3 divide-y divide-slate-100">
+      {msg && <p className="mt-2 text-sm text-muted">{msg}</p>}
+      <div className="mt-3 divide-y divide-border">
         {visible.map((t) => (
           <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
             <div>
               <div className="font-medium">{t.name}</div>
-              <div className="text-xs text-slate-500">{t.language} · {t.category}</div>
+              <div className="text-xs text-muted">{t.language} · {t.category}</div>
               {t.rejectedReason && <div className="mt-1 text-xs text-red-600">{t.rejectedReason}</div>}
             </div>
             <div className="flex items-center gap-2">
@@ -451,7 +451,7 @@ function PlantillasTab({ id }: { id: string }) {
             </div>
           </div>
         ))}
-        {visible.length === 0 && !msg && <p className="py-3 text-sm text-slate-500">Sin plantillas con ese filtro.</p>}
+        {visible.length === 0 && !msg && <p className="py-3 text-sm text-muted">Sin plantillas con ese filtro.</p>}
       </div>
     </div>
   );
@@ -606,7 +606,7 @@ function Webhook({ conn, onChange }: { conn: Conn; onChange: () => void }) {
             <label className="label">Verify Token (vacío = reusar el guardado)</label>
             <input className="input" value={token} onChange={(e) => setToken(e.target.value)} placeholder="mínimo 8 caracteres" />
           </div>
-          {msg && <p className="text-sm text-slate-600">{msg}</p>}
+          {msg && <p className="text-sm text-muted">{msg}</p>}
           <button disabled={!!busy} className="btn-primary w-full">
             {busy === "save" ? "Guardando…" : "Guardar webhook"}
           </button>
@@ -653,7 +653,7 @@ function Webhook({ conn, onChange }: { conn: Conn; onChange: () => void }) {
               </button>
             )}
           </div>
-          <p className="mt-3 text-xs text-slate-500">
+          <p className="mt-3 text-xs text-muted">
             El secreto se añade como <code>?cx_secret=…</code> a la URL. EasyCoexistence no ofrece API de
             entregas: solo podemos hacer un ping. Meta firma con el secreto de EasyCoexistence.
           </p>
@@ -691,7 +691,7 @@ function Webhook({ conn, onChange }: { conn: Conn; onChange: () => void }) {
               {busy === "inbound-rotate" ? "Rotando…" : "Rotar secreto de reenvío"}
             </button>
           )}
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-muted">
             {inboundMode === "managed" && (hasInboundSecret ? "Secreto de reenvío configurado." : "Sin secreto de reenvío.")}
           </span>
         </div>
@@ -704,7 +704,7 @@ function Webhook({ conn, onChange }: { conn: Conn; onChange: () => void }) {
             </div>
           </div>
         )}
-        {inboundMsg && <p className="text-sm text-slate-600">{inboundMsg}</p>}
+        {inboundMsg && <p className="text-sm text-muted">{inboundMsg}</p>}
       </form>
     </div>
   );
@@ -726,19 +726,19 @@ function Historial({ id }: { id: string }) {
   return (
     <div className="card p-5">
       <h2 className="font-semibold">Historial</h2>
-      {msg && <p className="mt-2 text-sm text-slate-500">{msg}</p>}
+      {msg && <p className="mt-2 text-sm text-muted">{msg}</p>}
       <div className="mt-3 space-y-3">
         {rows.map((e) => (
           <div key={e.id} className="flex gap-3">
             <div className="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
             <div>
               <div className="text-sm font-medium">{e.type}</div>
-              <div className="text-xs text-slate-500">{e.summary}</div>
-              <div className="text-xs text-slate-400">{formatDate(e.occurredAt)}</div>
+              <div className="text-xs text-muted">{e.summary}</div>
+              <div className="text-xs text-muted">{formatDate(e.occurredAt)}</div>
             </div>
           </div>
         ))}
-        {rows.length === 0 && !msg && <p className="text-sm text-slate-500">Sin eventos.</p>}
+        {rows.length === 0 && !msg && <p className="text-sm text-muted">Sin eventos.</p>}
       </div>
     </div>
   );

@@ -1,0 +1,35 @@
+import { desc, eq } from "drizzle-orm";
+import { isAdmin, requireAccount } from "@/lib/auth";
+import { handleError, ok } from "@/lib/api";
+import { getDb } from "@/lib/db";
+import { connectionEvents, connections } from "@/lib/db/schema";
+
+export const runtime = "nodejs";
+
+export async function GET(req: Request) {
+  try {
+    const account = await requireAccount();
+    const admin = isAdmin(account);
+    const all = admin && new URL(req.url).searchParams.get("scope") === "all";
+
+    const rows = await getDb()
+      .select({
+        id: connectionEvents.id,
+        connectionId: connectionEvents.connectionId,
+        type: connectionEvents.type,
+        summary: connectionEvents.summary,
+        occurredAt: connectionEvents.occurredAt,
+        phone: connections.phone,
+        displayName: connections.displayName,
+      })
+      .from(connectionEvents)
+      .innerJoin(connections, eq(connectionEvents.connectionId, connections.id))
+      .where(all ? undefined : eq(connections.accountId, account.id))
+      .orderBy(desc(connectionEvents.occurredAt))
+      .limit(15);
+
+    return ok({ data: rows, isAdmin: admin });
+  } catch (e) {
+    return handleError(e);
+  }
+}

@@ -60,7 +60,7 @@ export function templateStatusColor(status?: string | null) {
   if (status === "PENDING" || status === "IN_APPEAL") return "border-amber-200 bg-amber-50 text-amber-700";
   if (status === "REJECTED" || status === "DISABLED") return "border-red-200 bg-red-50 text-red-700";
   if (status === "PAUSED") return "border-orange-200 bg-orange-50 text-orange-700";
-  return "border-slate-200 bg-slate-50 text-slate-600";
+  return "border-border bg-surface-2 text-muted";
 }
 
 export const SENDING_LABELS: Record<string, string> = {
@@ -89,14 +89,14 @@ export function qualityColor(q?: string | null) {
   if (q === "GREEN") return "text-emerald-700 bg-emerald-50 border-emerald-200";
   if (q === "YELLOW") return "text-amber-700 bg-amber-50 border-amber-200";
   if (q === "RED") return "text-red-700 bg-red-50 border-red-200";
-  return "text-slate-600 bg-slate-50 border-slate-200";
+  return "text-muted bg-surface-2 border-border";
 }
 
 export function statusColor(s?: string | null) {
   if (s === "connected") return "text-emerald-700 bg-emerald-50 border-emerald-200";
   if (s === "degraded") return "text-amber-700 bg-amber-50 border-amber-200";
   if (s === "disconnected" || s === "banned" || s === "suspended") return "text-red-700 bg-red-50 border-red-200";
-  return "text-slate-600 bg-slate-50 border-slate-200";
+  return "text-muted bg-surface-2 border-border";
 }
 
 export function formatDate(value?: string | Date | null) {
@@ -104,6 +104,20 @@ export function formatDate(value?: string | Date | null) {
   const d = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" });
+}
+
+export function relativeTime(value?: string | Date | null) {
+  if (!value) return "—";
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "—";
+  const seconds = Math.round((d.getTime() - Date.now()) / 1000);
+  const abs = Math.abs(seconds);
+  const rtf = new Intl.RelativeTimeFormat("es", { numeric: "auto" });
+  if (abs < 60) return rtf.format(seconds, "second");
+  if (abs < 3600) return rtf.format(Math.round(seconds / 60), "minute");
+  if (abs < 86400) return rtf.format(Math.round(seconds / 3600), "hour");
+  if (abs < 2592000) return rtf.format(Math.round(seconds / 86400), "day");
+  return formatDate(d);
 }
 
 export function daysSince(value?: string | Date | null) {

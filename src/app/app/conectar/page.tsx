@@ -37,8 +37,8 @@ export default function Conectar() {
 
   return (
     <div className="mx-auto max-w-2xl">
-      <h1 className="text-2xl font-bold">Conectar número</h1>
-      <p className="mt-1 text-sm text-slate-500">
+      <h1 className="font-display text-2xl font-semibold tracking-tight">Conectar número</h1>
+      <p className="mt-1 text-sm text-muted">
         Opcional: define ahora a dónde irán los mensajes. Si lo dejas vacío, podrás aplicarlo después.
       </p>
 
@@ -52,7 +52,7 @@ export default function Conectar() {
             value={webhookUrl}
             onChange={(e) => setWebhookUrl(e.target.value)}
           />
-          <p className="mt-1 text-xs text-slate-500">Debe ser https:// y máximo 200 caracteres.</p>
+          <p className="mt-1 text-xs text-muted">Debe ser https:// y máximo 200 caracteres.</p>
         </div>
         <div>
           <label className="label" htmlFor="verify">Verify Token de ese panel</label>
@@ -63,7 +63,7 @@ export default function Conectar() {
             value={verifyToken}
             onChange={(e) => setVerifyToken(e.target.value)}
           />
-          <p className="mt-1 text-xs text-slate-500">Mínimo 8 caracteres. Se guarda cifrado.</p>
+          <p className="mt-1 text-xs text-muted">Mínimo 8 caracteres. Se guarda cifrado.</p>
         </div>
 
         {error && <p className="text-sm text-red-600">{error}</p>}
@@ -71,7 +71,7 @@ export default function Conectar() {
         <button type="submit" disabled={loading} className="btn-primary w-full py-3">
           {loading ? "Creando sesión…" : "Conectar WhatsApp →"}
         </button>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-muted">
           Se abrirá la página de EasyCoexistence con el registro de Meta. El popup muestra EasyCoexistence;
           no es white-label.
         </p>
