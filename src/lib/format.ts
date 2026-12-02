@@ -39,6 +39,30 @@ export const STATUS_LABELS: Record<string, string> = {
   unknown: "Desconocido",
 };
 
+export const TEMPLATE_STATUS_LABELS: Record<string, string> = {
+  APPROVED: "Aprobada",
+  PENDING: "Pendiente",
+  REJECTED: "Rechazada",
+  PAUSED: "Pausada",
+  DISABLED: "Deshabilitada",
+  DELETED: "Eliminada",
+  IN_APPEAL: "En apelación",
+  PENDING_DELETION: "Eliminación pendiente",
+  LIMIT_EXCEEDED: "Límite excedido",
+};
+
+export function templateStatusLabel(status?: string | null) {
+  return (status && TEMPLATE_STATUS_LABELS[status]) || status || "—";
+}
+
+export function templateStatusColor(status?: string | null) {
+  if (status === "APPROVED") return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  if (status === "PENDING" || status === "IN_APPEAL") return "border-amber-200 bg-amber-50 text-amber-700";
+  if (status === "REJECTED" || status === "DISABLED") return "border-red-200 bg-red-50 text-red-700";
+  if (status === "PAUSED") return "border-orange-200 bg-orange-50 text-orange-700";
+  return "border-slate-200 bg-slate-50 text-slate-600";
+}
+
 export const SENDING_LABELS: Record<string, string> = {
   AVAILABLE: "Puede iniciar conversaciones",
   LIMITED: "Limitado",

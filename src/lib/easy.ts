@@ -132,10 +132,14 @@ export const easy = {
   },
 
   setInbound(id: string, body: { mode?: "direct" | "managed"; forward_url?: string | null; rotate_secret?: boolean }) {
-    return easyFetch<{ connection_id: string; mode: string; forward_url: string | null; webhook_url: string | null }>(
-      `/connections/${id}/inbound`,
-      { method: "PUT", body: JSON.stringify(body) }
-    );
+    return easyFetch<{
+      connection_id: string;
+      mode: string;
+      forward_url: string | null;
+      webhook_url: string | null;
+      forward_secret?: string;
+      secret_note?: string;
+    }>(`/connections/${id}/inbound`, { method: "PUT", body: JSON.stringify(body) });
   },
 
   deleteConnection(id: string) {

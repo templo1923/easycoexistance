@@ -3,6 +3,7 @@ import { isAdmin, requireAccount } from "@/lib/auth";
 import { handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { accounts, connections } from "@/lib/db/schema";
+import { publicConnection } from "@/lib/connections";
 
 export const runtime = "nodejs";
 
@@ -20,7 +21,11 @@ export async function GET(req: Request) {
         .leftJoin(accounts, eq(connections.accountId, accounts.id))
         .orderBy(desc(connections.createdAt));
       return ok({
-        data: rows.map((r) => ({ ...r.conn, accountEmail: r.accountEmail, accountName: r.accountName })),
+        data: rows.map((r) => ({
+          ...publicConnection(r.conn),
+          accountEmail: r.accountEmail,
+          accountName: r.accountName,
+        })),
         isAdmin: true,
       });
     }
@@ -30,7 +35,7 @@ export async function GET(req: Request) {
       .from(connections)
       .where(eq(connections.accountId, account.id))
       .orderBy(desc(connections.createdAt));
-    return ok({ data: rows, isAdmin: admin });
+    return ok({ data: rows.map(publicConnection), isAdmin: admin });
   } catch (e) {
     return handleError(e);
   }

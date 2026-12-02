@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { formatDate } from "@/lib/format";
+import { AdminTabs } from "./tabs";
 
 type Row = {
   id: string;
@@ -70,6 +71,7 @@ export default function AdminCuentas() {
 
   return (
     <div className="mx-auto max-w-6xl">
+      <AdminTabs active="cuentas" />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Admin · Cuentas</h1>

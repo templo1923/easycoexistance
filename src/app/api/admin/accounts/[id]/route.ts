@@ -3,6 +3,7 @@ import { isAdmin, requireAccount } from "@/lib/auth";
 import { fail, handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { accounts, alerts, connections } from "@/lib/db/schema";
+import { publicConnection } from "@/lib/connections";
 
 export const runtime = "nodejs";
 
@@ -28,7 +29,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
     return ok({
       account,
-      connections: conns,
+      connections: conns.map(publicConnection),
       stats: {
         total: conns.length,
         connected: conns.filter((c) => c.status === "connected").length,

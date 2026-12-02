@@ -3,6 +3,7 @@ import { getDb } from "./db";
 import { alerts, connectionEvents, connections, type Connection } from "./db/schema";
 import { easy, type EasyConnection } from "./easy";
 import { daysSince } from "./format";
+import { stripWebhookSecret } from "./webhook";
 
 export function externalRefPrefix(accountId: string) {
   return `acct_${accountId.slice(0, 8)}_`;
@@ -15,6 +16,15 @@ export function ownsExternalRef(accountId: string, ref?: string | null) {
 export function makeExternalRef(accountId: string) {
   const suffix = Math.random().toString(36).slice(2, 8);
   return `${externalRefPrefix(accountId)}${suffix}`;
+}
+
+export function publicConnection(conn: any) {
+  const { webhookVerifyTokenEnc, webhookSecretEnc, inboundForwardSecretEnc, ...rest } = conn;
+  return {
+    ...rest,
+    hasWebhookSecret: !!webhookSecretEnc,
+    hasInboundSecret: !!inboundForwardSecretEnc,
+  };
 }
 
 export function easyToRow(accountId: string, c: EasyConnection, externalRef: string) {
@@ -34,7 +44,7 @@ export function easyToRow(accountId: string, c: EasyConnection, externalRef: str
     sendingBlockedSince: c.sending_blocked_since ? new Date(c.sending_blocked_since) : null,
     tokenReady: c.token_ready,
     inboundMode: c.inbound_mode,
-    webhookUrl: c.webhook_url,
+    webhookUrl: stripWebhookSecret(c.webhook_url),
     connectedAt: c.created_at ? new Date(c.created_at) : new Date(),
     lastSyncedAt: new Date(),
     updatedAt: new Date(),
@@ -147,7 +157,7 @@ export async function syncConnection(conn: Connection) {
       sendingBlockedSince: fresh.sending_blocked_since ? new Date(fresh.sending_blocked_since) : null,
       tokenReady: fresh.token_ready,
       inboundMode: fresh.inbound_mode,
-      webhookUrl: fresh.webhook_url,
+      webhookUrl: stripWebhookSecret(fresh.webhook_url),
       lastSyncedAt: new Date(),
       updatedAt: new Date(),
     })

@@ -70,6 +70,9 @@ export const connections = pgTable(
 
     webhookUrl: text("webhook_url"),
     webhookVerifyTokenEnc: text("webhook_verify_token_enc"),
+    webhookSecretEnc: text("webhook_secret_enc"),
+    inboundForwardUrl: text("inbound_forward_url"),
+    inboundForwardSecretEnc: text("inbound_forward_secret_enc"),
 
     connectedAt: timestamp("connected_at", { withTimezone: true }),
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }),
@@ -175,6 +178,26 @@ export const webhookProbes = pgTable(
   (t) => [index("webhook_probes_conn_idx").on(t.connectionId, t.checkedAt)]
 );
 
+export const paymentProviders = pgTable(
+  "payment_providers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull(),
+    country: text("country").notNull().default("CO"),
+    currency: text("currency").notNull().default("COP"),
+    enabled: boolean("enabled").notNull().default(false),
+    testMode: boolean("test_mode").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    publicConfig: jsonb("public_config").$type<Record<string, string>>(),
+    secretEnc: text("secret_enc"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("payment_providers_enabled_idx").on(t.enabled, t.sortOrder)]
+);
+
 export type Connection = typeof connections.$inferSelect;
+export type PaymentProvider = typeof paymentProviders.$inferSelect;
 export type Template = typeof templates.$inferSelect;
 export type Alert = typeof alerts.$inferSelect;

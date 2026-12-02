@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   qualityColor,
   qualityLabel,
@@ -12,6 +12,8 @@ import {
   sendingLabel,
   blockCodeLabel,
   formatDate,
+  templateStatusColor,
+  templateStatusLabel,
 } from "@/lib/format";
 
 type Conn = {
@@ -30,6 +32,9 @@ type Conn = {
   tokenReady: boolean;
   inboundMode: string;
   webhookUrl: string | null;
+  inboundForwardUrl: string | null;
+  hasWebhookSecret: boolean;
+  hasInboundSecret: boolean;
   connectedAt: string | null;
   lastSyncedAt: string | null;
 };
@@ -72,9 +77,12 @@ function Copy({ value }: { value: string }) {
 export default function Detalle() {
   const params = useParams<{ id: string }>();
   const id = params.id;
+  const router = useRouter();
   const [conn, setConn] = useState<Conn | null>(null);
   const [tab, setTab] = useState<Tab>("Resumen");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState<"sync" | "delete" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -88,6 +96,50 @@ export default function Detalle() {
   useEffect(() => {
     load();
   }, [load]);
+
+  async function syncNow() {
+    setBusy("sync");
+    setNotice("");
+    try {
+      await getJson(`/api/connections/${id}/sync`, { method: "POST" });
+      await load();
+      setNotice("Datos sincronizados con Meta y EasyCoexistence.");
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function reconnect() {
+    setBusy("sync");
+    setNotice("");
+    try {
+      const j = await getJson(`/api/connections/${id}/reconnect`, { method: "POST" });
+      window.location.href = j.url;
+    } catch (e) {
+      setNotice((e as Error).message);
+      setBusy(null);
+    }
+  }
+
+  async function removeConnection() {
+    if (
+      !window.confirm(
+        "¿Eliminar este número del panel? También se intentará eliminar en EasyCoexistence. Meta no se modifica. Esta acción no se puede deshacer."
+      )
+    )
+      return;
+    setBusy("delete");
+    setNotice("");
+    try {
+      await getJson(`/api/connections/${id}`, { method: "DELETE" });
+      router.push("/app/conexiones");
+    } catch (e) {
+      setNotice((e as Error).message);
+      setBusy(null);
+    }
+  }
 
   if (error) return <p className="text-sm text-red-600">{error}</p>;
   if (!conn) return <p className="text-sm text-slate-500">Cargando…</p>;
@@ -107,6 +159,23 @@ export default function Detalle() {
           {!conn.tokenReady && <span className="badge border-amber-200 bg-amber-50 text-amber-700">Sin token</span>}
         </div>
       </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button onClick={syncNow} disabled={!!busy} className="btn-ghost">
+          {busy === "sync" ? "Sincronizando…" : "Sincronizar ahora"}
+        </button>
+        <button onClick={reconnect} disabled={!!busy} className="btn-ghost">
+          Reconectar
+        </button>
+        <button
+          onClick={removeConnection}
+          disabled={!!busy}
+          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+        >
+          {busy === "delete" ? "Eliminando…" : "Eliminar del panel"}
+        </button>
+      </div>
+      {notice && <p className="mt-2 text-sm text-slate-600">{notice}</p>}
 
       <div className="mt-5 flex gap-1 overflow-x-auto border-b border-slate-200">
         {TABS.map((t) => (
@@ -283,6 +352,7 @@ function PlantillasTab({ id }: { id: string }) {
   const [rows, setRows] = useState<any[]>([]);
   const [msg, setMsg] = useState("Cargando…");
   const [busy, setBusy] = useState<string | null>(null);
+  const [filter, setFilter] = useState<string>("all");
 
   const load = useCallback(async () => {
     try {
@@ -319,22 +389,57 @@ function PlantillasTab({ id }: { id: string }) {
     }
   }
 
+  const statuses = Array.from(new Set(rows.map((r) => r.status).filter(Boolean)));
+  const counts = rows.reduce<Record<string, number>>((acc, r) => {
+    const k = r.status || "UNKNOWN";
+    acc[k] = (acc[k] || 0) + 1;
+    return acc;
+  }, {});
+  const visible = filter === "all" ? rows : rows.filter((r) => (r.status || "UNKNOWN") === filter);
+
   return (
     <div className="card p-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Plantillas</h2>
-        <span className="text-xs text-slate-500">{rows.length} en total</span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-slate-500">{rows.length} en total</span>
+          <button onClick={load} className="btn-ghost">Actualizar</button>
+        </div>
       </div>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          onClick={() => setFilter("all")}
+          className={`rounded-full px-3 py-1 text-xs font-semibold ${
+            filter === "all" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"
+          }`}
+        >
+          Todas ({rows.length})
+        </button>
+        {statuses.map((s) => (
+          <button
+            key={s}
+            onClick={() => setFilter(s)}
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${
+              filter === s ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {templateStatusLabel(s)} ({counts[s] || 0})
+          </button>
+        ))}
+      </div>
+
       {msg && <p className="mt-2 text-sm text-slate-500">{msg}</p>}
       <div className="mt-3 divide-y divide-slate-100">
-        {rows.map((t) => (
+        {visible.map((t) => (
           <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
             <div>
               <div className="font-medium">{t.name}</div>
               <div className="text-xs text-slate-500">{t.language} · {t.category}</div>
+              {t.rejectedReason && <div className="mt-1 text-xs text-red-600">{t.rejectedReason}</div>}
             </div>
             <div className="flex items-center gap-2">
-              <span className="badge border-slate-200 bg-slate-50 text-slate-600">{t.status || "—"}</span>
+              <span className={`badge ${templateStatusColor(t.status)}`}>{templateStatusLabel(t.status)}</span>
               {t.qualityScore && <span className={`badge ${qualityColor(t.qualityScore)}`}>{t.qualityScore}</span>}
               <button
                 onClick={() => remove(t)}
@@ -346,7 +451,7 @@ function PlantillasTab({ id }: { id: string }) {
             </div>
           </div>
         ))}
-        {rows.length === 0 && !msg && <p className="py-3 text-sm text-slate-500">Sin plantillas.</p>}
+        {visible.length === 0 && !msg && <p className="py-3 text-sm text-slate-500">Sin plantillas con ese filtro.</p>}
       </div>
     </div>
   );
@@ -356,29 +461,86 @@ function Webhook({ conn, onChange }: { conn: Conn; onChange: () => void }) {
   const [url, setUrl] = useState(conn.webhookUrl || "");
   const [token, setToken] = useState("");
   const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [hasSecret, setHasSecret] = useState(conn.hasWebhookSecret);
+  const [shownSecret, setShownSecret] = useState("");
+
+  const [inboundMode, setInboundMode] = useState(conn.inboundMode || "direct");
+  const [forwardUrl, setForwardUrl] = useState(conn.inboundForwardUrl || "");
+  const [inboundMsg, setInboundMsg] = useState("");
+  const [hasInboundSecret, setHasInboundSecret] = useState(conn.hasInboundSecret);
+  const [inboundSecret, setInboundSecret] = useState("");
+
+  useEffect(() => {
+    getJson(`/api/connections/${conn.id}/inbound`)
+      .then((j) => {
+        setInboundMode(j.mode || "direct");
+        setForwardUrl(j.forward_url || "");
+        setHasInboundSecret(!!j.hasSecret);
+      })
+      .catch(() => {});
+  }, [conn.id]);
+
+  async function post(body: Record<string, unknown>) {
+    const j = await getJson(`/api/connections/${conn.id}/webhook`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (typeof j.hasSecret === "boolean") setHasSecret(j.hasSecret);
+    if (j.secret) setShownSecret(j.secret);
+    onChange();
+    return j;
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
+    setBusy("save");
     setMsg("");
     try {
-      const j = await getJson(`/api/connections/${conn.id}/webhook`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, verify_token: token }),
-      });
+      const j = await post({ url, verify_token: token, secret: "keep" });
       setMsg(j.note || "Webhook aplicado.");
-      onChange();
+      setToken("");
     } catch (e) {
       setMsg(`Error: ${(e as Error).message}`);
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  }
+
+  async function secretAction(action: "add" | "rotate" | "remove") {
+    setBusy(action);
+    setMsg("");
+    setShownSecret("");
+    try {
+      await post({ url: conn.webhookUrl, verify_token: token, secret: action });
+      setMsg(action === "remove" ? "Secreto eliminado." : "Secreto actualizado. Cópialo ahora: no se vuelve a mostrar.");
+    } catch (e) {
+      setMsg(`Error: ${(e as Error).message}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function clearWebhook() {
+    if (!window.confirm("¿Quitar el webhook de este número en Meta?")) return;
+    setBusy("clear");
+    setMsg("");
+    try {
+      await post({ clear: true });
+      setUrl("");
+      setShownSecret("");
+      setHasSecret(false);
+      setMsg("Webhook eliminado.");
+    } catch (e) {
+      setMsg(`Error: ${(e as Error).message}`);
+    } finally {
+      setBusy(null);
     }
   }
 
   async function test() {
-    setBusy(true);
+    setBusy("test");
     setMsg("");
     try {
       const j = await getJson(`/api/connections/${conn.id}/webhook/test`, { method: "POST" });
@@ -386,40 +548,164 @@ function Webhook({ conn, onChange }: { conn: Conn; onChange: () => void }) {
     } catch (e) {
       setMsg(`Error: ${(e as Error).message}`);
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  }
+
+  async function saveInbound(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy("inbound");
+    setInboundMsg("");
+    try {
+      const j = await getJson(`/api/connections/${conn.id}/inbound`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: inboundMode, forward_url: forwardUrl }),
+      });
+      if (j.secret) setInboundSecret(j.secret);
+      setHasInboundSecret(!!j.hasSecret);
+      setInboundMsg("Modo de entrada actualizado.");
+      onChange();
+    } catch (e) {
+      setInboundMsg(`Error: ${(e as Error).message}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function rotateInbound() {
+    setBusy("inbound-rotate");
+    setInboundMsg("");
+    setInboundSecret("");
+    try {
+      const j = await getJson(`/api/connections/${conn.id}/inbound`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: inboundMode, forward_url: forwardUrl, rotate_secret: true }),
+      });
+      if (j.secret) setInboundSecret(j.secret);
+      setHasInboundSecret(!!j.hasSecret);
+      setInboundMsg("Secreto de reenvío rotado. Cópialo ahora: no se vuelve a mostrar.");
+    } catch (e) {
+      setInboundMsg(`Error: ${(e as Error).message}`);
+    } finally {
+      setBusy(null);
     }
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <form onSubmit={save} className="card space-y-3 p-5">
-        <h2 className="font-semibold">Aplicar webhook</h2>
-        <div>
-          <label className="label">Webhook URL</label>
-          <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://tu-panel.com/..." />
-        </div>
-        <div>
-          <label className="label">Verify Token (déjalo vacío para reusar el guardado)</label>
-          <input className="input" value={token} onChange={(e) => setToken(e.target.value)} placeholder="mínimo 8 caracteres" />
-        </div>
-        {msg && <p className="text-sm text-slate-600">{msg}</p>}
-        <button disabled={busy} className="btn-primary w-full">Guardar webhook</button>
-      </form>
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <form onSubmit={save} className="card space-y-3 p-5">
+          <h2 className="font-semibold">Aplicar webhook</h2>
+          <div>
+            <label className="label">Webhook URL</label>
+            <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://tu-panel.com/..." />
+          </div>
+          <div>
+            <label className="label">Verify Token (vacío = reusar el guardado)</label>
+            <input className="input" value={token} onChange={(e) => setToken(e.target.value)} placeholder="mínimo 8 caracteres" />
+          </div>
+          {msg && <p className="text-sm text-slate-600">{msg}</p>}
+          <button disabled={!!busy} className="btn-primary w-full">
+            {busy === "save" ? "Guardando…" : "Guardar webhook"}
+          </button>
+        </form>
 
-      <div className="card p-5">
-        <h2 className="font-semibold">Estado actual</h2>
-        <div className="mt-2">
-          <Row label="Webhook" value={conn.webhookUrl || "sin definir"} />
-          <Row label="Inbound" value={conn.inboundMode} />
+        <div className="card p-5">
+          <h2 className="font-semibold">Estado actual</h2>
+          <div className="mt-2">
+            <Row label="Webhook" value={conn.webhookUrl || "sin definir"} />
+            <Row label="Secreto cx_secret" value={hasSecret ? "configurado" : "sin configurar"} />
+            <Row label="Inbound" value={inboundMode} />
+          </div>
+          {shownSecret && (
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs">
+              <div className="font-semibold text-amber-800">Copia este secreto ahora</div>
+              <div className="mt-1 break-all font-mono text-amber-900">{shownSecret}</div>
+              <div className="mt-2 flex items-center gap-3">
+                <Copy value={shownSecret} />
+                <span className="text-amber-700">No se volverá a mostrar.</span>
+              </div>
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button onClick={test} disabled={!!busy || !conn.webhookUrl} className="btn-ghost">
+              {busy === "test" ? "Probando…" : "Probar webhook"}
+            </button>
+            {hasSecret ? (
+              <>
+                <button onClick={() => secretAction("rotate")} disabled={!!busy} className="btn-ghost">
+                  Rotar secreto
+                </button>
+                <button onClick={() => secretAction("remove")} disabled={!!busy} className="btn-ghost text-red-600">
+                  Quitar secreto
+                </button>
+              </>
+            ) : (
+              <button onClick={() => secretAction("add")} disabled={!!busy || !conn.webhookUrl} className="btn-ghost">
+                Añadir secreto
+              </button>
+            )}
+            {conn.webhookUrl && (
+              <button onClick={clearWebhook} disabled={!!busy} className="btn-ghost text-red-600">
+                Quitar webhook
+              </button>
+            )}
+          </div>
+          <p className="mt-3 text-xs text-slate-500">
+            El secreto se añade como <code>?cx_secret=…</code> a la URL. EasyCoexistence no ofrece API de
+            entregas: solo podemos hacer un ping. Meta firma con el secreto de EasyCoexistence.
+          </p>
         </div>
-        <p className="mt-3 text-xs text-slate-500">
-          No existe API de entregas: solo podemos hacer un ping a tu endpoint. Meta firma con el secreto de
-          EasyCoexistence, así que no es verificable de tu lado.
-        </p>
-        <button onClick={test} disabled={busy || !conn.webhookUrl} className="btn-ghost mt-3 w-full">
-          Probar webhook
-        </button>
       </div>
+
+      <form onSubmit={saveInbound} className="card space-y-3 p-5">
+        <h2 className="font-semibold">Modo de entrada (inbound)</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="label">Modo</label>
+            <select className="input" value={inboundMode} onChange={(e) => setInboundMode(e.target.value)}>
+              <option value="direct">Directo (Meta entrega a tu URL)</option>
+              <option value="managed">Gestionado (EasyCoexistence reenvía)</option>
+            </select>
+          </div>
+          {inboundMode === "managed" && (
+            <div>
+              <label className="label">forward_url</label>
+              <input
+                className="input"
+                value={forwardUrl}
+                onChange={(e) => setForwardUrl(e.target.value)}
+                placeholder="https://tu-panel.com/inbound"
+              />
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button disabled={!!busy} className="btn-primary">
+            {busy === "inbound" ? "Guardando…" : "Guardar modo"}
+          </button>
+          {inboundMode === "managed" && (
+            <button type="button" onClick={rotateInbound} disabled={!!busy} className="btn-ghost">
+              {busy === "inbound-rotate" ? "Rotando…" : "Rotar secreto de reenvío"}
+            </button>
+          )}
+          <span className="text-xs text-slate-500">
+            {inboundMode === "managed" && (hasInboundSecret ? "Secreto de reenvío configurado." : "Sin secreto de reenvío.")}
+          </span>
+        </div>
+        {inboundSecret && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs">
+            <div className="font-semibold text-amber-800">Copia este secreto de reenvío ahora</div>
+            <div className="mt-1 break-all font-mono text-amber-900">{inboundSecret}</div>
+            <div className="mt-2">
+              <Copy value={inboundSecret} />
+            </div>
+          </div>
+        )}
+        {inboundMsg && <p className="text-sm text-slate-600">{inboundMsg}</p>}
+      </form>
     </div>
   );
 }

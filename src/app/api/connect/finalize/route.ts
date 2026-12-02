@@ -4,8 +4,9 @@ import { fail, handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { connections } from "@/lib/db/schema";
 import { easy } from "@/lib/easy";
-import { easyToRow, makeExternalRef, ownsExternalRef, recomputeAlerts } from "@/lib/connections";
+import { easyToRow, ownsExternalRef, publicConnection, recomputeAlerts } from "@/lib/connections";
 import { encrypt } from "@/lib/crypto";
+import { stripWebhookSecret } from "@/lib/webhook";
 
 export const runtime = "nodejs";
 
@@ -48,20 +49,20 @@ export async function POST(req: Request) {
         ...row,
         easyConnectSessionId: sessionId,
         webhookVerifyTokenEnc: verifyToken ? encrypt(verifyToken) : null,
-        webhookUrl: full.webhook_url || body.webhook_url || null,
+        webhookUrl: stripWebhookSecret(full.webhook_url || body.webhook_url || null),
       })
       .onConflictDoUpdate({
         target: connections.easyConnectionId,
         set: {
           ...row,
-          webhookUrl: full.webhook_url || body.webhook_url || null,
+          webhookUrl: stripWebhookSecret(full.webhook_url || body.webhook_url || null),
           ...(verifyToken ? { webhookVerifyTokenEnc: encrypt(verifyToken) } : {}),
         },
       })
       .returning();
 
     await recomputeAlerts(saved);
-    return ok({ connectionId: saved.id, connection: saved });
+    return ok({ connectionId: saved.id, connection: publicConnection(saved) });
   } catch (e) {
     return handleError(e);
   }

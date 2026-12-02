@@ -1,5 +1,6 @@
 import { requireConnection } from "@/lib/auth";
 import { handleError, ok } from "@/lib/api";
+import { publicConnection } from "@/lib/connections";
 import { easy } from "@/lib/easy";
 import { getDb } from "@/lib/db";
 import { connections } from "@/lib/db/schema";
@@ -11,7 +12,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   try {
     const { id } = await params;
     const { conn } = await requireConnection(id);
-    return ok({ connection: conn });
+    return ok({ connection: publicConnection(conn) });
   } catch (e) {
     return handleError(e);
   }

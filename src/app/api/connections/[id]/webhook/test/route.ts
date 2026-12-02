@@ -2,6 +2,8 @@ import { requireConnection } from "@/lib/auth";
 import { fail, handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { webhookProbes } from "@/lib/db/schema";
+import { decrypt } from "@/lib/crypto";
+import { withWebhookSecret } from "@/lib/webhook";
 
 export const runtime = "nodejs";
 
@@ -11,12 +13,14 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const { conn } = await requireConnection(id);
     if (!conn.webhookUrl) return fail("Esta conexión no tiene webhook_url", 409);
 
+    const secret = conn.webhookSecretEnc ? decrypt(conn.webhookSecretEnc) : null;
+    const target = withWebhookSecret(conn.webhookUrl, secret);
     const started = Date.now();
     let okFlag = false;
     let statusCode: number | null = null;
     let error: string | null = null;
     try {
-      const res = await fetch(conn.webhookUrl, {
+      const res = await fetch(target, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ test: true, object: "whatsapp_business_account", source: "coexis-panel" }),
