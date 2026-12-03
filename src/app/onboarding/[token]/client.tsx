@@ -2,7 +2,19 @@
 
 import { useState } from "react";
 
-export function OnboardingConnect({ token }: { token: string }) {
+export function OnboardingConnect({
+  token,
+  color,
+  cta,
+  loadingLabel,
+  hint,
+}: {
+  token: string;
+  color: string;
+  cta: string;
+  loadingLabel: string;
+  hint: string;
+}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -22,13 +34,16 @@ export function OnboardingConnect({ token }: { token: string }) {
 
   return (
     <div>
-      <button onClick={start} disabled={loading} className="btn-primary w-full py-3">
-        {loading ? "Creando sesión…" : "Conectar WhatsApp"}
+      <button
+        onClick={start}
+        disabled={loading}
+        className="btn-primary w-full py-3"
+        style={{ backgroundColor: color }}
+      >
+        {loading ? loadingLabel : cta}
       </button>
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
-      <p className="mt-3 text-xs text-muted">
-        Se abrirá la ventana oficial de EasyCoexistence con el registro de Meta.
-      </p>
+      <p className="mt-3 text-xs text-muted">{hint}</p>
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
   LifeBuoy,
   Menu,
   MessageSquare,
+  Settings,
   ShieldCheck,
   Smartphone,
   X,
@@ -42,6 +43,7 @@ const developerNav: NavItem[] = [
 ];
 
 const accountNav: NavItem[] = [
+  { href: "/app/configuracion", label: "Configuración", icon: Settings },
   { href: "/app/cuenta", label: "Cuenta y pago", icon: CreditCard },
 ];
 

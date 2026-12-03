@@ -36,6 +36,13 @@
       "when": 1796245378479,
       "tag": "0004_black_kabuki",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796250982854,
+      "tag": "0005_bouncy_triton",
+      "breakpoints": true
     }
   ]
 }

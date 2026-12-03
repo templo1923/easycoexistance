@@ -39,6 +39,33 @@ export default function Ayuda() {
           No se guarda el token: se pide a Easy cuando lo necesitas.
         </p>
       </div>
+
+      <div className="card p-6">
+        <h2 className="font-semibold">Alertas y destinos</h2>
+        <p className="mt-2 text-sm text-muted">
+          En Configuración puedes añadir destinos de Slack o webhooks propios. Cada cuenta recibe sus
+          propias alertas de caída, calidad y tokens. Las URLs se guardan cifradas y solo se envían
+          cuando se abre una alerta nueva.
+        </p>
+      </div>
+
+      <div className="card p-6">
+        <h2 className="font-semibold">Webhooks de ciclo de vida</h2>
+        <p className="mt-2 text-sm text-muted">
+          Son distintos de las alertas: sirven para que tu sistema sepa cuándo se conecta un número,
+          cambia su calidad o se abre una alerta. Se firman con HMAC SHA-256 y puedes rotar el secreto
+          desde Configuración. Los eventos no incluyen mensajes ni tokens.
+        </p>
+      </div>
+
+      <div className="card p-6">
+        <h2 className="font-semibold">Enlaces de onboarding</h2>
+        <p className="mt-2 text-sm text-muted">
+          En Desarrolladores puedes crear enlaces de un solo uso para que tus clientes conecten su
+          número con su propia cuenta. El cliente ve tu marca, pero el popup de Meta siempre muestra
+          al proveedor de tecnología correspondiente.
+        </p>
+      </div>
     </div>
   );
 }

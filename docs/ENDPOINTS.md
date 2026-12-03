@@ -74,3 +74,43 @@ Leyenda: 🔒 requiere sesión Clerk + ownership de la conexión.
 - `meta_rejected` al aplicar webhook -> se devuelve al UI con el mensaje de Meta.
 - `token_ready=false` -> el UI muestra "Reconectar", no intenta Graph API.
 - `access_token` nunca se guarda ni se devuelve en listados; solo en `/credentials` bajo demanda.
+
+## Configuración de la cuenta
+
+| Método | Ruta | Auth | Qué hace |
+|---|---|---|---|
+| GET | `/api/settings` | Sí | Configuración, destinos de alerta y entregas recientes |
+| PUT | `/api/settings` | Sí | Marca, idiomas, soporte y web inicial de onboarding |
+| GET | `/api/settings/alerts` | Sí | Lista destinos de alerta de la cuenta |
+| POST | `/api/settings/alerts` | Sí | Añade Slack o webhook HTTPS |
+| PATCH | `/api/settings/alerts/[id]` | Sí | Activa o pausa un destino |
+| DELETE | `/api/settings/alerts/[id]` | Sí | Elimina un destino |
+| POST | `/api/settings/alerts/[id]/test` | Sí | Envía una prueba al destino |
+| GET | `/api/settings/lifecycle` | Sí | Webhook de ciclo de vida y últimas entregas |
+| PUT | `/api/settings/lifecycle` | Sí | Guarda o elimina la URL; devuelve el secreto solo al crearlo |
+| POST | `/api/settings/lifecycle/rotate` | Sí | Rota el secreto HMAC |
+| POST | `/api/settings/lifecycle/test` | Sí | Envía un evento `ping` firmado |
+
+## API pública v1
+
+Requiere `Authorization: Bearer cx_live_...` y scopes. Los endpoints de lectura no exponen tokens.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/v1/health` | Estado del servicio y de la clave |
+| GET | `/api/v1/connections` | Conexiones del developer |
+| GET | `/api/v1/connections/[id]` | Detalle de una conexión |
+| GET | `/api/v1/tenants` | Clientes finales |
+| GET | `/api/v1/tenants/[id]` | Detalle de un cliente final |
+| GET | `/api/v1/tenants/[id]/connections` | Conexiones de un cliente final |
+| GET/POST | `/api/v1/tenants/[id]/onboarding-link` | Consulta o crea enlace de onboarding |
+| GET | `/api/v1/events` | Eventos recientes de conexión y alertas |
+
+## Webhooks salientes
+
+- Alertas del cliente final: Slack o webhook JSON por cuenta, desde Configuración.
+- Ciclo de vida del developer: `POST` a la URL configurada, con headers
+  `X-Coexis-Event`, `X-Coexis-Timestamp` y `X-Coexis-Signature-256`.
+- Firma: `sha256=HMAC_SHA256(secret, timestamp + "." + rawBody)`.
+- Eventos actuales: `connection.connected`, `alert.opened`, `alert.resolved`, `heartbeat`, `ping`.
+- No incluyen contenido de mensajes ni access tokens.

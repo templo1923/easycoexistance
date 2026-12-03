@@ -7,6 +7,7 @@ import { easy } from "@/lib/easy";
 import { easyToRow, publicConnection, recomputeAlerts } from "@/lib/connections";
 import { findOnboardingLink, linkIsExpired } from "@/lib/developer";
 import { stripWebhookSecret } from "@/lib/webhook";
+import { emitConnectionLifecycle } from "@/lib/notifications";
 
 export const runtime = "nodejs";
 
@@ -91,6 +92,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
       .where(eq(onboardingLinks.id, link.id));
 
     await recomputeAlerts(saved);
+    await emitConnectionLifecycle(saved, "connection.connected").catch(() => {});
     return ok({ connectionId: saved.id, connection: publicConnection(saved) });
   } catch (e) {
     return handleError(e);

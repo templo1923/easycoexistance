@@ -7,6 +7,7 @@ import { easy } from "@/lib/easy";
 import { easyToRow, ownsExternalRef, publicConnection, recomputeAlerts } from "@/lib/connections";
 import { encrypt } from "@/lib/crypto";
 import { stripWebhookSecret } from "@/lib/webhook";
+import { emitConnectionLifecycle } from "@/lib/notifications";
 
 export const runtime = "nodejs";
 
@@ -62,6 +63,7 @@ export async function POST(req: Request) {
       .returning();
 
     await recomputeAlerts(saved);
+    await emitConnectionLifecycle(saved, "connection.connected").catch(() => {});
     return ok({ connectionId: saved.id, connection: publicConnection(saved) });
   } catch (e) {
     return handleError(e);

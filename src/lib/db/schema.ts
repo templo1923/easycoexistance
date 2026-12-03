@@ -22,6 +22,60 @@ export const accounts = pgTable(
   (t) => [uniqueIndex("accounts_owner_uidx").on(t.ownerUserId)]
 );
 
+export const accountSettings = pgTable("account_settings", {
+  accountId: uuid("account_id")
+    .primaryKey()
+    .references(() => accounts.id, { onDelete: "cascade" }),
+  alertLocale: text("alert_locale").notNull().default("es"),
+  lifecycleUrl: text("lifecycle_url"),
+  lifecycleSecretEnc: text("lifecycle_secret_enc"),
+  brandName: text("brand_name"),
+  brandLogoUrl: text("brand_logo_url"),
+  brandColor: text("brand_color").notNull().default("#097a50"),
+  supportEmail: text("support_email"),
+  website: text("website"),
+  intro: text("intro"),
+  defaultLocale: text("default_locale").notNull().default("es"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const alertDestinations = pgTable(
+  "alert_destinations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    type: text("type").notNull().default("slack"),
+    label: text("label"),
+    urlEnc: text("url_enc").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("alert_destinations_account_idx").on(t.accountId, t.createdAt)]
+);
+
+export const lifecycleDeliveries = pgTable(
+  "lifecycle_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    url: text("url").notNull(),
+    status: text("status").notNull().default("pending"),
+    responseStatus: integer("response_status"),
+    error: text("error"),
+    payload: jsonb("payload"),
+    attempts: integer("attempts").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+  },
+  (t) => [index("lifecycle_deliveries_account_idx").on(t.accountId, t.createdAt)]
+);
+
 export const subscriptions = pgTable(
   "subscriptions",
   {
@@ -262,6 +316,8 @@ export const paymentProviders = pgTable(
 );
 
 export type Connection = typeof connections.$inferSelect;
+export type AccountSettings = typeof accountSettings.$inferSelect;
+export type AlertDestination = typeof alertDestinations.$inferSelect;
 export type Tenant = typeof tenants.$inferSelect;
 export type ApiKey = typeof apiKeys.$inferSelect;
 export type OnboardingLink = typeof onboardingLinks.$inferSelect;

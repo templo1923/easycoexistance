@@ -4,6 +4,7 @@ import { alerts, connectionEvents, connections, type Connection } from "./db/sch
 import { easy, type EasyConnection } from "./easy";
 import { daysSince } from "./format";
 import { stripWebhookSecret } from "./webhook";
+import { emitAlertLifecycle, sendAlertNotifications } from "./notifications";
 
 export function externalRefPrefix(accountId: string) {
   return `acct_${accountId.slice(0, 8)}_`;
@@ -65,22 +66,30 @@ async function ensureAlert(
     .where(and(eq(alerts.connectionId, conn.id), eq(alerts.type, type), eq(alerts.status, "open")))
     .limit(1);
   if (existing) return;
-  await db.insert(alerts).values({
-    accountId: conn.accountId,
-    connectionId: conn.id,
-    type,
-    severity,
-    title,
-    message,
-  });
+  const [alert] = await db
+    .insert(alerts)
+    .values({
+      accountId: conn.accountId,
+      connectionId: conn.id,
+      type,
+      severity,
+      title,
+      message,
+    })
+    .returning();
+  if (!alert) return;
+  await sendAlertNotifications(alert, conn).catch(() => {});
+  await emitAlertLifecycle(alert, conn, "alert.opened").catch(() => {});
 }
 
 async function resolveAlert(conn: Connection, type: string) {
   const db = getDb();
-  await db
+  const [alert] = await db
     .update(alerts)
     .set({ status: "resolved", resolvedAt: new Date() })
-    .where(and(eq(alerts.connectionId, conn.id), eq(alerts.type, type), eq(alerts.status, "open")));
+    .where(and(eq(alerts.connectionId, conn.id), eq(alerts.type, type), eq(alerts.status, "open")))
+    .returning();
+  if (alert) await emitAlertLifecycle(alert, conn, "alert.resolved").catch(() => {});
 }
 
 export async function recomputeAlerts(conn: Connection) {
