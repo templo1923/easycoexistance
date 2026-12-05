@@ -9,19 +9,12 @@ import {
   publicOnboardingLink,
   requireTenant,
 } from "@/lib/developer";
+import { isValidWebhookUrl, MAX_WEBHOOK_URL_LENGTH, MIN_VERIFY_TOKEN_LENGTH } from "@/lib/webhook";
 
 export const runtime = "nodejs";
 
 function baseUrl(req: Request) {
   return (process.env.APP_URL || new URL(req.url).origin).replace(/\/$/, "");
-}
-
-function validWebhook(value: string) {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
 }
 
 export async function GET(req: Request) {
@@ -55,12 +48,18 @@ export async function POST(req: Request) {
     if (!tenantId) return fail("Selecciona un cliente");
 
     const webhookUrl = String(body.webhookUrl || "").trim();
-    if (webhookUrl && !validWebhook(webhookUrl)) {
-      return fail("El webhook debe ser una URL HTTPS");
+    if (webhookUrl && !isValidWebhookUrl(webhookUrl)) {
+      return fail("El webhook debe ser una URL HTTPS pública y válida");
+    }
+    if (webhookUrl.length > MAX_WEBHOOK_URL_LENGTH) {
+      return fail(`La URL del webhook no puede superar ${MAX_WEBHOOK_URL_LENGTH} caracteres`);
     }
     const verifyToken = String(body.webhookVerifyToken || "").trim();
-    if (webhookUrl && verifyToken.length < 8) {
-      return fail("El verify token debe tener al menos 8 caracteres");
+    if (verifyToken && !webhookUrl) {
+      return fail("Indica la URL del webhook si defines un verify token");
+    }
+    if (webhookUrl && verifyToken.length < MIN_VERIFY_TOKEN_LENGTH) {
+      return fail(`El verify token debe tener al menos ${MIN_VERIFY_TOKEN_LENGTH} caracteres`);
     }
 
     await requireTenant(account.id, tenantId);

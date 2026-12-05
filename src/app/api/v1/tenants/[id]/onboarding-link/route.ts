@@ -9,6 +9,7 @@ import {
   requireScope,
   requireTenant,
 } from "@/lib/developer";
+import { isValidWebhookUrl, MAX_WEBHOOK_URL_LENGTH, MIN_VERIFY_TOKEN_LENGTH } from "@/lib/webhook";
 
 export const runtime = "nodejs";
 
@@ -58,16 +59,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const body = await req.json().catch(() => ({}));
     const webhookUrl = String(body.webhook_url || body.webhookUrl || "").trim();
-    if (webhookUrl) {
-      try {
-        if (new URL(webhookUrl).protocol !== "https:") throw new Error();
-      } catch {
-        return fail("webhook_url debe ser HTTPS");
-      }
+    if (webhookUrl && !isValidWebhookUrl(webhookUrl)) {
+      return fail("webhook_url debe ser HTTPS, pública y válida");
+    }
+    if (webhookUrl.length > MAX_WEBHOOK_URL_LENGTH) {
+      return fail(`webhook_url no puede superar ${MAX_WEBHOOK_URL_LENGTH} caracteres`);
     }
     const verifyToken = String(body.webhook_verify_token || body.webhookVerifyToken || "").trim();
-    if (webhookUrl && verifyToken.length < 8) {
-      return fail("webhook_verify_token debe tener al menos 8 caracteres");
+    if (verifyToken && !webhookUrl) {
+      return fail("Indica webhook_url si defines webhook_verify_token");
+    }
+    if (webhookUrl && verifyToken.length < MIN_VERIFY_TOKEN_LENGTH) {
+      return fail(`webhook_verify_token debe tener al menos ${MIN_VERIFY_TOKEN_LENGTH} caracteres`);
     }
 
     const created = await createOnboardingLink({

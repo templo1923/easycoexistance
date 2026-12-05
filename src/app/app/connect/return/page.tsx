@@ -25,11 +25,23 @@ function ReturnInner() {
       setMessage("La conexión fue cancelada.");
       return;
     }
-    const verify = sessionStorage.getItem(`ec_verify:${external_ref}`) || undefined;
+    const verify = sessionStorage.getItem(`ec_verify:${external_ref}`) || "";
+    const webhookUrl = sessionStorage.getItem(`ec_webhook:${external_ref}`) || "";
+    if (!verify) {
+      setState("error");
+      setMessage("No encontramos el verify token. Vuelve a iniciar la conexión desde el mismo navegador.");
+      return;
+    }
     fetch("/api/connect/finalize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session, connection_id, external_ref, webhook_verify_token: verify }),
+      body: JSON.stringify({
+        session,
+        connection_id,
+        external_ref,
+        webhook_url: webhookUrl,
+        webhook_verify_token: verify,
+      }),
     })
       .then(async (r) => {
         const j = await r.json();
@@ -50,7 +62,9 @@ function ReturnInner() {
         {state === "ok" && (
           <>
             <h1 className="font-display text-xl font-semibold text-accent">Conexión lista</h1>
-            <p className="mt-2 text-sm text-muted">El número quedó registrado en tu panel.</p>
+            <p className="mt-2 text-sm text-muted">
+              El número quedó registrado y los mensajes llegarán al webhook de tu panel.
+            </p>
             <Link href={connectionId ? `/app/conexiones/${connectionId}` : "/app/conexiones"} className="btn-primary mt-4">
               Ver radiografía
             </Link>

@@ -356,6 +356,9 @@ export default function Desarrolladores() {
                     value={linkWebhook}
                     onChange={(e) => setLinkWebhook(e.target.value)}
                   />
+                  <p className="mt-1 text-xs text-muted">
+                    Si lo dejas vacío, el cliente deberá indicar su URL obligatoriamente al conectar.
+                  </p>
                 </div>
                 <div>
                   <label className="label" htmlFor="link-verify">Verify token (opcional)</label>
@@ -366,6 +369,9 @@ export default function Desarrolladores() {
                     value={linkVerify}
                     onChange={(e) => setLinkVerify(e.target.value)}
                   />
+                  <p className="mt-1 text-xs text-muted">
+                    Debe coincidir con el endpoint del cliente. Coexis no recibe los mensajes.
+                  </p>
                 </div>
                 <div>
                   <label className="label" htmlFor="link-days">Vigencia (días)</label>

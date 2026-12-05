@@ -100,6 +100,14 @@ export async function ownedConnectionsFilter(accountId: string): Promise<SQL> {
   return or(eq(connections.accountId, accountId), inArray(connections.tenantId, owned.map((t) => t.id)))!;
 }
 
+export async function ownedConnectionIds(accountId: string) {
+  const rows = await getDb()
+    .select({ id: connections.id })
+    .from(connections)
+    .where(await ownedConnectionsFilter(accountId));
+  return rows.map((r) => r.id);
+}
+
 export function normalizeTenantRef(value: string) {
   return value
     .trim()

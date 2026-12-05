@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { conn } = await requireConnection(id);
+    const { conn } = await requireConnection(id, { allowTenant: false });
     if (!conn.externalRef) return fail("La conexión no tiene external_ref", 409);
 
     const verifyToken = conn.webhookVerifyTokenEnc ? decrypt(conn.webhookVerifyTokenEnc) : undefined;

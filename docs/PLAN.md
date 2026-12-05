@@ -83,23 +83,24 @@ coexis-panel/
 
 ## 5. Flujo de conexión (corregido)
 
-1. Usuario autenticado entra a **Conectar número**.
-2. Pide: `webhook_url` + `verify_token` de **su** otro panel (opcional; se puede aplicar después).
-3. Backend `POST /api/connect/session`:
+1. Usuario autenticado entra a **Conectar número** o abre un enlace de onboarding.
+2. Pide **obligatoriamente** `webhook_url` + `verify_token` del panel del cliente. Coexis no recibe mensajes.
+   El developer puede precargarlos en el enlace de onboarding; el cliente confirma o cambia.
+3. Backend `POST /api/connect/session` / `POST /api/onboarding/[token]/session`:
+   - valida URL HTTPS pública y token >= 8
    - genera `external_ref = acct_<accountIdCorto>_<slug>`
-   - llama Easy `POST /connect-sessions` con `redirect_url = https://<dominio>/app/connect/return`
+   - llama Easy `POST /connect-sessions` con `redirect_url = https://<dominio>/...` y el webhook
    - devuelve `{ url }`
 4. Frontend redirige a `url` (hosted de Easy).
-5. Vuelve a `/app/connect/return?session=&status=&connection_id=&external_ref=`.
-6. Backend `POST /api/connect/finalize`:
+5. Vuelve a `/app/connect/return` o `/onboarding/[token]/return`.
+6. Backend finaliza:
    - `GET /connect-sessions/{id}` -> valida `status=connected`
    - `GET /connections/{id}?credentials=1` -> guarda IDs y datos
-   - si el usuario dio webhook, `PUT /connections/{id}/webhook`
-   - crea fila en `connections`
+   - crea fila en `connections` con el webhook y token cifrado
 7. Panel muestra la radiografía.
 
 > Si el cliente conecta sin `webhook_url`, se puede aplicar luego, pero se pierde el import de historial
-> (Meta solo lo hace 1 vez dentro de 24h).
+> (Meta solo lo hace 1 vez dentro de 24h). Por eso el onboarding lo exige antes de abrir Meta.
 
 ---
 

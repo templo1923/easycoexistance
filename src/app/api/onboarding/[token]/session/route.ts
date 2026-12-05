@@ -5,8 +5,9 @@ import { getDb } from "@/lib/db";
 import { onboardingLinks } from "@/lib/db/schema";
 import { easy } from "@/lib/easy";
 import { makeExternalRef } from "@/lib/connections";
-import { decrypt } from "@/lib/crypto";
+import { decrypt, encrypt } from "@/lib/crypto";
 import { findOnboardingLink, linkIsExpired } from "@/lib/developer";
+import { isValidWebhookUrl, MAX_WEBHOOK_URL_LENGTH, MIN_VERIFY_TOKEN_LENGTH } from "@/lib/webhook";
 
 export const runtime = "nodejs";
 
@@ -21,20 +22,53 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     if (link.usedAt) return fail("Este enlace ya fue utilizado", 410);
     if (linkIsExpired(link)) return fail("Este enlace expiró", 410);
 
-    const verifyToken = link.webhookVerifyTokenEnc ? decrypt(link.webhookVerifyTokenEnc) : undefined;
+    const body = await req.json().catch(() => ({}));
+    const providedUrl = String((body as { webhook_url?: unknown }).webhook_url || "").trim();
+    const providedToken = String((body as { verify_token?: unknown }).verify_token || "").trim();
+
+    let savedToken = "";
+    if (link.webhookVerifyTokenEnc) {
+      try {
+        savedToken = decrypt(link.webhookVerifyTokenEnc);
+      } catch {
+        savedToken = "";
+      }
+    }
+
+    const webhookUrl = providedUrl || link.webhookUrl || "";
+    const verifyToken = providedToken || savedToken;
+
+    if (!webhookUrl) return fail("Falta la URL HTTPS de tu panel (webhook).");
+    if (webhookUrl.length > MAX_WEBHOOK_URL_LENGTH) {
+      return fail(`La URL del webhook no puede superar ${MAX_WEBHOOK_URL_LENGTH} caracteres.`);
+    }
+    if (!isValidWebhookUrl(webhookUrl)) {
+      return fail("La URL del webhook debe ser HTTPS, pública y válida.");
+    }
+    if (verifyToken.length < MIN_VERIFY_TOKEN_LENGTH) {
+      return fail(`El verify token debe tener al menos ${MIN_VERIFY_TOKEN_LENGTH} caracteres.`);
+    }
+    if (verifyToken.length > 256) return fail("El verify token es demasiado largo.");
+
     const origin = (process.env.APP_URL || new URL(req.url).origin).replace(/\/$/, "");
     const externalRef = link.pendingExternalRef || makeExternalRef(link.accountId);
+    const db = getDb();
+
+    await db
+      .update(onboardingLinks)
+      .set({ webhookUrl, webhookVerifyTokenEnc: encrypt(verifyToken) })
+      .where(eq(onboardingLinks.id, link.id));
 
     const session = await easy.createSession({
       redirect_url: `${origin}/onboarding/${token}/return`,
       external_ref: externalRef,
-      webhook_url: link.webhookUrl || undefined,
+      webhook_url: webhookUrl,
       webhook_verify_token: verifyToken,
       channel: "whatsapp",
-      partner_name: found.accountName || undefined,
+      partner_name: process.env.PARTNER_NAME || found.accountName || undefined,
     });
 
-    await getDb()
+    await db
       .update(onboardingLinks)
       .set({ pendingExternalRef: externalRef, pendingSessionId: session.id })
       .where(eq(onboardingLinks.id, link.id));

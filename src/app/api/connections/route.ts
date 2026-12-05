@@ -1,9 +1,10 @@
-import { desc, eq } from "drizzle-orm";
+﻿import { desc, eq } from "drizzle-orm";
 import { isAdmin, requireAccount } from "@/lib/auth";
 import { handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { accounts, connections } from "@/lib/db/schema";
 import { publicConnection } from "@/lib/connections";
+import { ownedConnectionsFilter } from "@/lib/developer";
 
 export const runtime = "nodejs";
 
@@ -33,7 +34,7 @@ export async function GET(req: Request) {
     const rows = await db
       .select()
       .from(connections)
-      .where(eq(connections.accountId, account.id))
+      .where(await ownedConnectionsFilter(account.id))
       .orderBy(desc(connections.createdAt));
     return ok({ data: rows.map(publicConnection), isAdmin: admin });
   } catch (e) {

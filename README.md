@@ -15,9 +15,8 @@ Next.js 15 · TypeScript · Tailwind · Clerk · Drizzle ORM · Postgres (Supaba
 2. Ve a **Project Settings → Database → Connection string → URI**.
 3. Copia la cadena del **pooler** (puerto `6543`) y reemplaza `[YOUR-PASSWORD]`.
    - El cliente ya usa `prepare: false`, que es lo que necesita el transaction pooler.
-4. En el **SQL Editor**, ejecuta en orden:
-   - `db/migrations/0000_curvy_fenris.sql` (tablas)
-   - `db/migrations/0001_faulty_lady_ursula.sql` (índice único de cuentas)
+4. En el **SQL Editor**, ejecuta **todas** las migraciones de `db/migrations/` en orden
+   (`0000` a `0005`). No saltes ninguna.
 
 ### 2. Clerk
 
@@ -34,8 +33,9 @@ Copia `.env.example` a `.env.local` y completa. En Vercel agrega las mismas:
 EASYCOEXISTENCE_API_KEY
 EASY_BASE_URL
 APP_URL
+PARTNER_NAME            # nombre legal/fijo que se muestra en Meta/Easy
 ENCRYPTION_KEY
-CRON_SECRET
+CRON_SECRET             # obligatorio; Vercel Cron lo usa como Bearer
 ADMIN_EMAILS            # tu correo, separado por coma si hay varios
 DATABASE_URL
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
@@ -44,7 +44,7 @@ NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
 NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
 NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/app
 NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/app
-EASY_EVENTS_SECRET      # opcional
+EASY_EVENTS_SECRET      # obligatorio; sin él se rechazan los eventos de Easy
 ```
 
 Genera la clave de cifrado:
@@ -82,6 +82,15 @@ Abre http://localhost:3000.
   tenga su prefijo (`acct_<8>_`). El admin (`ADMIN_EMAILS`) puede adoptar cualquiera.
 - El admin puede ver todas las cuentas con el switch "Ver todas las cuentas" en Conexiones y Alertas.
 - El webhook público `/api/webhooks/easy` solo actualiza por `easy_connection_id` enviado por Easy.
+
+## Webhook del cliente final
+
+- Coexis **no recibe ni guarda mensajes**. Meta los entrega directo al panel del cliente.
+- En **Conectar número** y en el onboarding, la URL HTTPS del panel y el `verify_token` son **obligatorios**.
+- El endpoint del cliente debe responder el challenge de Meta (`GET`) y recibir mensajes (`POST`).
+- Si el developer precarga la URL/token en el enlace, el cliente puede confirmarlos o cambiarlos.
+- Configurar el webhook después de conectar funciona para mensajes nuevos, pero pierde el import
+  de historial que Meta hace una sola vez dentro de las primeras 24h.
 
 ## Login
 

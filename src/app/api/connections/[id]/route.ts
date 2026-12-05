@@ -11,8 +11,13 @@ export const runtime = "nodejs";
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { conn } = await requireConnection(id);
-    return ok({ connection: publicConnection(conn) });
+    const { conn, viaTenant, isAdmin } = await requireConnection(id);
+    return ok({
+      connection: {
+        ...publicConnection(conn),
+        access: isAdmin ? "admin" : viaTenant ? "tenant" : "owner",
+      },
+    });
   } catch (e) {
     return handleError(e);
   }
@@ -21,7 +26,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { conn } = await requireConnection(id);
+    const { conn } = await requireConnection(id, { allowTenant: false });
     await easy.deleteConnection(conn.easyConnectionId).catch(() => undefined);
     await getDb().delete(connections).where(eq(connections.id, conn.id));
     return ok({ removed: true });

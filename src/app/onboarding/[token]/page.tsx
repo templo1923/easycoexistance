@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@clerk/nextjs/server";
 import { findOnboardingLink, linkIsExpired } from "@/lib/developer";
 import { getAccountSettings } from "@/lib/settings";
+import { decrypt } from "@/lib/crypto";
 import { OnboardingConnect } from "./client";
 
 export const dynamic = "force-dynamic";
@@ -54,9 +55,10 @@ const COPY = {
     invite: "Invitación",
     title: "Conecta tu WhatsApp Business",
     invited: (brand: string, tenant: string, inviter?: string | null) =>
-      `${inviter ? `${inviter} te invitó` : "Te invitaron"} a conectar ${tenant} a ${brand}. Vas a crear tu propia cuenta y verás tu panel de monitoreo.`,
+      `${inviter ? `${inviter} te invitó` : "Te invitaron"} a conectar ${tenant} a ${brand}. Coexis monitorea la conexión; los mensajes llegan a tu propio panel.`,
     steps: [
       ["Crea tu cuenta", "Solo necesitas un correo. Tu cuenta queda separada de la del desarrollador."],
+      ["Configura tu webhook", "Coexis no recibe mensajes. Necesitas la URL HTTPS de tu panel donde WhatsApp los entregará."],
       ["Conecta el número", "Se abre el flujo oficial de Meta con WhatsApp Coexistence."],
       ["Usa tu panel", "Estado, calidad, plantillas, alertas y eventos de tu conexión."],
     ],
@@ -67,6 +69,20 @@ const COPY = {
     connect: "Conectar WhatsApp",
     connecting: "Creando sesión…",
     hint: "Se abrirá la ventana oficial de EasyCoexistence con el registro de Meta.",
+    webhook: {
+      title: "Webhook de tu panel",
+      notice:
+        "Coexis no recibe ni guarda los mensajes. Indica la URL HTTPS de tu panel; sin ella, WhatsApp no tendrá dónde entregarlos.",
+      url: "URL del webhook",
+      urlPlaceholder: "https://tu-panel.com/api/whatsapp/webhook",
+      token: "Verify token",
+      tokenPlaceholder: "Mínimo 8 caracteres",
+      prefilled: "Precargado por quien te invitó. Puedes cambiarlo.",
+      help: "Tu endpoint debe responder el challenge de Meta y recibir los mensajes por POST.",
+      requiredUrl: "Falta la URL de tu panel.",
+      invalidUrl: "La URL debe ser HTTPS, pública y válida.",
+      invalidToken: "El verify token debe tener al menos 8 caracteres.",
+    },
   },
   en: {
     signIn: "Sign in",
@@ -80,9 +96,10 @@ const COPY = {
     invite: "Invitation",
     title: "Connect your WhatsApp Business",
     invited: (brand: string, tenant: string, inviter?: string | null) =>
-      `${inviter ? `${inviter} invited you` : "You were invited"} to connect ${tenant} to ${brand}. You will create your own account and see your monitoring panel.`,
+      `${inviter ? `${inviter} invited you` : "You were invited"} to connect ${tenant} to ${brand}. Coexis monitors the connection; messages go to your own panel.`,
     steps: [
       ["Create your account", "You only need an email. Your account stays separate from the developer's."],
+      ["Configure your webhook", "Coexis does not receive messages. You need the HTTPS URL of your panel where WhatsApp will deliver them."],
       ["Connect the number", "The official Meta flow with WhatsApp Coexistence opens."],
       ["Use your panel", "Status, quality, templates, alerts and events for your connection."],
     ],
@@ -93,6 +110,20 @@ const COPY = {
     connect: "Connect WhatsApp",
     connecting: "Creating session…",
     hint: "The official EasyCoexistence window will open with the Meta registration.",
+    webhook: {
+      title: "Your panel webhook",
+      notice:
+        "Coexis does not receive or store messages. Enter the HTTPS URL of your panel; without it, WhatsApp has nowhere to deliver them.",
+      url: "Webhook URL",
+      urlPlaceholder: "https://your-panel.com/api/whatsapp/webhook",
+      token: "Verify token",
+      tokenPlaceholder: "At least 8 characters",
+      prefilled: "Pre-filled by the person who invited you. You can change it.",
+      help: "Your endpoint must answer Meta's challenge and receive messages via POST.",
+      requiredUrl: "Enter your panel URL.",
+      invalidUrl: "The URL must be a valid public HTTPS URL.",
+      invalidToken: "The verify token must be at least 8 characters.",
+    },
   },
 };
 
@@ -157,6 +188,15 @@ export default async function OnboardingPage({
   const origin = (process.env.APP_URL || `${proto}://${host}`).replace(/\/$/, "");
   const redirect = `${origin}/onboarding/${token}`;
 
+  let defaultVerifyToken = "";
+  if (link.webhookVerifyTokenEnc) {
+    try {
+      defaultVerifyToken = decrypt(link.webhookVerifyTokenEnc);
+    } catch {
+      defaultVerifyToken = "";
+    }
+  }
+
   return (
     <Shell brandName={brandName} brandLogoUrl={settings.brandLogoUrl} signIn={text.signIn}>
       <div className="card p-8">
@@ -196,6 +236,9 @@ export default async function OnboardingPage({
               cta={text.connect}
               loadingLabel={text.connecting}
               hint={text.hint}
+              defaultWebhookUrl={link.webhookUrl || ""}
+              defaultVerifyToken={defaultVerifyToken}
+              copy={text.webhook}
             />
           ) : (
             <>

@@ -1,8 +1,9 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { isAdmin, requireAccount } from "@/lib/auth";
 import { handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { accounts, alerts } from "@/lib/db/schema";
+import { ownedConnectionIds } from "@/lib/developer";
 
 export const runtime = "nodejs";
 
@@ -30,9 +31,12 @@ export async function GET(req: Request) {
       });
     }
 
-    const where = connectionId
-      ? and(eq(alerts.accountId, account.id), eq(alerts.status, status), eq(alerts.connectionId, connectionId))
-      : and(eq(alerts.accountId, account.id), eq(alerts.status, status));
+    const ids = await ownedConnectionIds(account.id);
+    const where = and(
+      eq(alerts.status, status),
+      connectionId ? eq(alerts.connectionId, connectionId) : undefined,
+      or(eq(alerts.accountId, account.id), ids.length ? inArray(alerts.connectionId, ids) : undefined)
+    );
     const rows = await db.select().from(alerts).where(where).orderBy(desc(alerts.createdAt)).limit(200);
     return ok({ data: rows, isAdmin: admin });
   } catch (e) {

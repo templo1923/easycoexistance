@@ -5,7 +5,14 @@ import { getDb } from "@/lib/db";
 import { connections } from "@/lib/db/schema";
 import { easy } from "@/lib/easy";
 import { encrypt, decrypt } from "@/lib/crypto";
-import { generateWebhookSecret, stripWebhookSecret, withWebhookSecret } from "@/lib/webhook";
+import {
+  generateWebhookSecret,
+  isValidWebhookUrl,
+  MAX_WEBHOOK_URL_LENGTH,
+  MIN_VERIFY_TOKEN_LENGTH,
+  stripWebhookSecret,
+  withWebhookSecret,
+} from "@/lib/webhook";
 import { publicConnection } from "@/lib/connections";
 
 export const runtime = "nodejs";
@@ -43,12 +50,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const url: string = (body.url || "").trim();
     let verifyToken: string = (body.verify_token || "").trim();
     if (!url) return fail("Falta la URL del webhook");
-    if (!url.startsWith("https://")) return fail("La URL debe ser https://");
+    if (!isValidWebhookUrl(url)) return fail("La URL debe ser HTTPS, pública y válida");
+    if (url.length > MAX_WEBHOOK_URL_LENGTH) {
+      return fail(`La URL del webhook no puede superar ${MAX_WEBHOOK_URL_LENGTH} caracteres`);
+    }
 
     if (!verifyToken && conn.webhookVerifyTokenEnc) {
       verifyToken = decrypt(conn.webhookVerifyTokenEnc);
     }
-    if (!verifyToken || verifyToken.length < 8) return fail("Falta verify_token (mínimo 8)");
+    if (!verifyToken || verifyToken.length < MIN_VERIFY_TOKEN_LENGTH) {
+      return fail(`Falta verify_token (mínimo ${MIN_VERIFY_TOKEN_LENGTH})`);
+    }
 
     let secret = conn.webhookSecretEnc ? decrypt(conn.webhookSecretEnc) : null;
     let shownSecret: string | undefined;
@@ -60,7 +72,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const fullUrl = withWebhookSecret(url, secret);
-    if (fullUrl.length > 200) return fail("La URL con secreto supera 200 caracteres");
+    if (fullUrl.length > MAX_WEBHOOK_URL_LENGTH) {
+      return fail(`La URL con secreto supera ${MAX_WEBHOOK_URL_LENGTH} caracteres`);
+    }
 
     const result = await easy.setWebhook(conn.easyConnectionId, fullUrl, verifyToken);
     const cleanUrl = stripWebhookSecret(result.webhook_url || fullUrl);

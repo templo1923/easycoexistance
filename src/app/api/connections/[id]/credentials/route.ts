@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { conn } = await requireConnection(id);
+    const { conn } = await requireConnection(id, { allowTenant: false });
     if (!conn.tokenReady) return fail("token_ready es false: reconecta el número", 409);
     const full = await easy.getConnection(conn.easyConnectionId, true);
     const cred = full.credentials;

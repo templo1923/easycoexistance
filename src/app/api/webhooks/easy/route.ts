@@ -7,7 +7,7 @@ import { recomputeAlerts } from "@/lib/connections";
 export const runtime = "nodejs";
 
 function verifySignature(raw: string, header: string | null, secret: string | undefined) {
-  if (!secret) return true;
+  if (!secret) return false;
   if (!header) return false;
   const parts = Object.fromEntries(
     header.split(",").map((p) => {

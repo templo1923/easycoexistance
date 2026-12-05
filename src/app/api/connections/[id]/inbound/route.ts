@@ -6,6 +6,7 @@ import { connections } from "@/lib/db/schema";
 import { easy } from "@/lib/easy";
 import { encrypt } from "@/lib/crypto";
 import { publicConnection } from "@/lib/connections";
+import { isValidWebhookUrl } from "@/lib/webhook";
 
 export const runtime = "nodejs";
 
@@ -29,8 +30,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (!mode) return fail("mode debe ser direct o managed");
 
     const forwardUrl: string | null = (body.forward_url || "").trim() || null;
-    if (mode === "managed" && forwardUrl && !forwardUrl.startsWith("https://")) {
-      return fail("forward_url debe ser https://");
+    if (mode === "managed" && forwardUrl && !isValidWebhookUrl(forwardUrl)) {
+      return fail("forward_url debe ser HTTPS, pública y válida");
     }
 
     const result = await easy.setInbound(conn.easyConnectionId, {

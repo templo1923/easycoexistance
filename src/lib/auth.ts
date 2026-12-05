@@ -1,7 +1,7 @@
 import { auth, currentUser } from "@clerk/nextjs/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { getDb } from "./db";
-import { accounts, connections } from "./db/schema";
+import { accounts, connections, tenants } from "./db/schema";
 
 export function isAdminEmail(email?: string | null) {
   const list = (process.env.ADMIN_EMAILS || "")
@@ -36,14 +36,34 @@ export async function requireAccount() {
   }
 }
 
-export async function requireConnection(id: string) {
+export async function requireConnection(
+  id: string,
+  opts: { allowTenant?: boolean } = {}
+) {
   const account = await requireAccount();
   const admin = isAdmin(account);
   const db = getDb();
-  const where = admin
-    ? eq(connections.id, id)
-    : and(eq(connections.id, id), eq(connections.accountId, account.id));
-  const [conn] = await db.select().from(connections).where(where).limit(1);
-  if (!conn) throw new Error("NOT_FOUND");
-  return { account, conn, db, isAdmin: admin };
+
+  if (admin) {
+    const [conn] = await db.select().from(connections).where(eq(connections.id, id)).limit(1);
+    if (!conn) throw new Error("NOT_FOUND");
+    return { account, conn, db, isAdmin: true, viaTenant: false };
+  }
+
+  const [row] = await db
+    .select({ conn: connections })
+    .from(connections)
+    .leftJoin(tenants, eq(connections.tenantId, tenants.id))
+    .where(
+      and(
+        eq(connections.id, id),
+        or(eq(connections.accountId, account.id), eq(tenants.accountId, account.id))
+      )
+    )
+    .limit(1);
+
+  if (!row) throw new Error("NOT_FOUND");
+  const viaTenant = row.conn.accountId !== account.id;
+  if (viaTenant && opts.allowTenant === false) throw new Error("FORBIDDEN");
+  return { account, conn: row.conn, db, isAdmin: false, viaTenant };
 }

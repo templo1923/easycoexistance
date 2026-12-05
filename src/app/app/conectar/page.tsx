@@ -13,21 +13,49 @@ export default function Conectar() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+
+    const cleanUrl = webhookUrl.trim();
+    const cleanToken = verifyToken.trim();
+
+    if (!cleanUrl) {
+      setError("Falta la URL de tu panel.");
+      return;
+    }
+
+    try {
+      const parsed = new URL(cleanUrl);
+      if (
+        parsed.protocol !== "https:" ||
+        !parsed.hostname ||
+        parsed.username ||
+        parsed.password
+      ) {
+        throw new Error();
+      }
+    } catch {
+      setError("La URL debe ser HTTPS, pública y válida.");
+      return;
+    }
+
+    if (cleanToken.length < 8) {
+      setError("El verify token debe tener al menos 8 caracteres.");
+      return;
+    }
+
     setLoading(true);
     try {
       const res = await fetch("/api/connect/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          webhook_url: webhookUrl.trim() || undefined,
-          webhook_verify_token: verifyToken.trim() || undefined,
+          webhook_url: cleanUrl,
+          webhook_verify_token: cleanToken,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo crear la sesión");
-      if (verifyToken.trim()) {
-        sessionStorage.setItem(`ec_verify:${data.externalRef}`, verifyToken.trim());
-      }
+      sessionStorage.setItem(`ec_verify:${data.externalRef}`, cleanToken);
+      sessionStorage.setItem(`ec_webhook:${data.externalRef}`, cleanUrl);
       window.location.href = data.url;
     } catch (e) {
       setError((e as Error).message);
@@ -39,41 +67,65 @@ export default function Conectar() {
     <div className="mx-auto max-w-2xl">
       <h1 className="font-display text-2xl font-semibold tracking-tight">Conectar número</h1>
       <p className="mt-1 text-sm text-muted">
-        Opcional: define ahora a dónde irán los mensajes. Si lo dejas vacío, podrás aplicarlo después.
+        Coexis no recibe ni guarda mensajes. Indica la URL HTTPS de tu panel; sin ella, WhatsApp no
+        tendrá dónde entregarlos.
       </p>
 
-      <form onSubmit={submit} className="card mt-6 space-y-4 p-6">
+      <form onSubmit={submit} className="card mt-6 space-y-4 p-6" noValidate>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">Webhook obligatorio</p>
+          <p className="mt-1 text-xs leading-relaxed">
+            Configurarlo ahora también permite que Meta importe el historial. Si lo dejas para
+            después, los mensajes nuevos sí llegarán, pero el historial no.
+          </p>
+        </div>
+
         <div>
-          <label className="label" htmlFor="webhook">Webhook URL de tu otro panel</label>
+          <label className="label" htmlFor="webhook">
+            URL del webhook de tu panel <span className="text-red-600">*</span>
+          </label>
           <input
             id="webhook"
             className="input"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
             placeholder="https://tu-panel.com/api/whatsapp/webhook/..."
             value={webhookUrl}
             onChange={(e) => setWebhookUrl(e.target.value)}
           />
-          <p className="mt-1 text-xs text-muted">Debe ser https:// y máximo 200 caracteres.</p>
+          <p className="mt-1 text-xs text-muted">Debe ser HTTPS, pública y máximo 200 caracteres.</p>
         </div>
+
         <div>
-          <label className="label" htmlFor="verify">Verify Token de ese panel</label>
+          <label className="label" htmlFor="verify">
+            Verify token de ese panel <span className="text-red-600">*</span>
+          </label>
           <input
             id="verify"
             className="input"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            minLength={8}
             placeholder="El token que tu panel responde al hub.challenge"
             value={verifyToken}
             onChange={(e) => setVerifyToken(e.target.value)}
           />
-          <p className="mt-1 text-xs text-muted">Mínimo 8 caracteres. Se guarda cifrado.</p>
+          <p className="mt-1 text-xs text-muted">
+            Mínimo 8 caracteres. Debe coincidir con tu endpoint y se guarda cifrado.
+          </p>
         </div>
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
-        <button type="submit" disabled={loading} className="btn-primary w-full py-3">
-          {loading ? "Creando sesión…" : "Conectar WhatsApp →"}
+        <button type="submit" disabled={loading} className="btn-primary w-full py-3 disabled:opacity-60">
+          {loading ? "Creando sesión…" : "Conectar WhatsApp"}
         </button>
         <p className="text-xs text-muted">
-          Se abrirá la página de EasyCoexistence con el registro de Meta. El popup muestra EasyCoexistence;
-          no es white-label.
+          Se abrirá la página de EasyCoexistence con el registro de Meta. El popup muestra
+          EasyCoexistence; no es white-label.
         </p>
       </form>
 

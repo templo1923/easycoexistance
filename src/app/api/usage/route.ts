@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+﻿import { desc } from "drizzle-orm";
 import { requireAccount } from "@/lib/auth";
 import { handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
@@ -6,13 +6,14 @@ import { connections } from "@/lib/db/schema";
 import { easy } from "@/lib/easy";
 import { getConversationAnalytics } from "@/lib/meta";
 import { emptyUsage, mergeUsage, parseConversationAnalytics, type ParsedUsage } from "@/lib/usage";
+import { ownedConnectionsFilter } from "@/lib/developer";
 
 export const runtime = "nodejs";
 
 const LABELS: Record<string, string> = {
   marketing: "Marketing",
   utility: "Utilidad",
-  authentication: "Autenticación",
+  authentication: "AutenticaciÃ³n",
   service: "Servicio",
   other: "Otras",
 };
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
     const rows = await getDb()
       .select()
       .from(connections)
-      .where(eq(connections.accountId, account.id))
+      .where(await ownedConnectionsFilter(account.id))
       .orderBy(desc(connections.createdAt));
 
     const endMs = Date.now();
@@ -38,7 +39,7 @@ export async function GET(req: Request) {
       rows.map(async (conn) => {
         const base = {
           id: conn.id,
-          name: conn.displayName || conn.phone || "Conexión",
+          name: conn.displayName || conn.phone || "ConexiÃ³n",
           phone: conn.phone,
           status: conn.status,
           total: 0,
@@ -48,7 +49,7 @@ export async function GET(req: Request) {
         };
 
         if (!conn.tokenReady) {
-          return { ...base, error: "Token no listo. Reconecta el número." };
+          return { ...base, error: "Token no listo. Reconecta el nÃºmero." };
         }
         if (!conn.wabaId || !conn.phoneNumberId) {
           return { ...base, error: "Faltan datos de Meta (waba_id o phone_number_id)." };
@@ -58,7 +59,7 @@ export async function GET(req: Request) {
           const full = await easy.getConnection(conn.easyConnectionId, true);
           const cred = full.credentials;
           if (!cred?.access_token) {
-            return { ...base, error: "Easy no entregó access_token." };
+            return { ...base, error: "Easy no entregÃ³ access_token." };
           }
 
           const payload = await getConversationAnalytics(cred.graph_api_base, cred.access_token, conn.wabaId, {
@@ -76,7 +77,7 @@ export async function GET(req: Request) {
             parsed,
           };
         } catch (e) {
-          return { ...base, error: (e as Error).message || "Meta no devolvió datos de uso." };
+          return { ...base, error: (e as Error).message || "Meta no devolviÃ³ datos de uso." };
         }
       })
     );

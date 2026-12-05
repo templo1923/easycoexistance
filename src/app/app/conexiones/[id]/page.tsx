@@ -37,6 +37,7 @@ type Conn = {
   hasInboundSecret: boolean;
   connectedAt: string | null;
   lastSyncedAt: string | null;
+  access: "owner" | "tenant" | "admin";
 };
 
 const TABS = ["Resumen", "Salud", "Plantillas", "Webhook", "Historial"] as const;
@@ -164,16 +165,25 @@ export default function Detalle() {
         <button onClick={syncNow} disabled={!!busy} className="btn-ghost">
           {busy === "sync" ? "Sincronizando…" : "Sincronizar ahora"}
         </button>
-        <button onClick={reconnect} disabled={!!busy} className="btn-ghost">
-          Reconectar
-        </button>
-        <button
-          onClick={removeConnection}
-          disabled={!!busy}
-          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
-        >
-          {busy === "delete" ? "Eliminando…" : "Eliminar del panel"}
-        </button>
+        {conn.access !== "tenant" && (
+          <button onClick={reconnect} disabled={!!busy} className="btn-ghost">
+            Reconectar
+          </button>
+        )}
+        {conn.access !== "tenant" && (
+          <button
+            onClick={removeConnection}
+            disabled={!!busy}
+            className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+          >
+            {busy === "delete" ? "Eliminando…" : "Eliminar del panel"}
+          </button>
+        )}
+        {conn.access === "tenant" && (
+          <span className="badge border-border bg-surface-2 text-muted">
+            Conexión del cliente: modo lectura
+          </span>
+        )}
       </div>
       {notice && <p className="mt-2 text-sm text-muted">{notice}</p>}
 
@@ -255,7 +265,11 @@ function Resumen({ conn }: { conn: Conn }) {
       <div className="card p-5 lg:col-span-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">Credenciales para tu otro panel</h2>
-          <button onClick={reveal} className="btn-ghost">Mostrar credenciales</button>
+          {conn.access !== "tenant" ? (
+            <button onClick={reveal} className="btn-ghost">Mostrar credenciales</button>
+          ) : (
+            <span className="text-xs text-muted">Solo el cliente dueño de la conexión puede verlas.</span>
+          )}
         </div>
         {err && <p className="mt-2 text-sm text-red-600">{err}</p>}
         {creds && (

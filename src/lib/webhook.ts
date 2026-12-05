@@ -1,6 +1,21 @@
 import crypto from "node:crypto";
 
 export const WEBHOOK_SECRET_PARAM = "cx_secret";
+export const MIN_VERIFY_TOKEN_LENGTH = 8;
+export const MAX_WEBHOOK_URL_LENGTH = 200;
+
+export function isValidWebhookUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return false;
+    const host = url.hostname.toLowerCase();
+    if (host === "localhost" || host.endsWith(".local")) return false;
+    if (/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function generateWebhookSecret() {
   return `cx_whsec_${crypto.randomBytes(24).toString("base64url")}`;

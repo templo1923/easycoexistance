@@ -10,12 +10,11 @@ export const maxDuration = 60;
 export async function GET(req: Request) {
   try {
     const secret = process.env.CRON_SECRET;
-    if (secret) {
-      const auth = req.headers.get("authorization");
-      const q = new URL(req.url).searchParams.get("secret");
-      if (auth !== `Bearer ${secret}` && q !== secret) {
-        return new Response("No autorizado", { status: 401 });
-      }
+    if (!secret) return new Response("CRON_SECRET no configurado", { status: 503 });
+    const auth = req.headers.get("authorization");
+    const q = new URL(req.url).searchParams.get("secret");
+    if (auth !== `Bearer ${secret}` && q !== secret) {
+      return new Response("No autorizado", { status: 401 });
     }
     const db = getDb();
     const rows = await db.select().from(connections).limit(200);

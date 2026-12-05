@@ -6,7 +6,7 @@ import { connections } from "@/lib/db/schema";
 import { easy } from "@/lib/easy";
 import { easyToRow, ownsExternalRef, publicConnection, recomputeAlerts } from "@/lib/connections";
 import { encrypt } from "@/lib/crypto";
-import { stripWebhookSecret } from "@/lib/webhook";
+import { isValidWebhookUrl, stripWebhookSecret } from "@/lib/webhook";
 import { emitConnectionLifecycle } from "@/lib/notifications";
 
 export const runtime = "nodejs";
@@ -40,24 +40,37 @@ export async function POST(req: Request) {
       return fail("Ese número ya está vinculado a otra cuenta", 409);
     }
 
+    const bodyWebhookUrl = String(body.webhook_url || "").trim();
+    if (bodyWebhookUrl && !isValidWebhookUrl(bodyWebhookUrl)) {
+      return fail("La URL del webhook no es válida", 400);
+    }
+
+    const verifyToken = String(body.webhook_verify_token || "").trim();
+    if (!verifyToken) {
+      return fail("No se pudo recuperar el verify token. Vuelve a iniciar la conexión.", 409);
+    }
+
     const full = await easy.getConnection(easyConnectionId, true);
     const row = easyToRow(account.id, full, externalRef);
-    const verifyToken: string | undefined = body.webhook_verify_token?.trim() || undefined;
+    const webhookUrl = stripWebhookSecret(full.webhook_url || bodyWebhookUrl || null);
+    if (!webhookUrl) {
+      return fail("No se pudo aplicar el webhook al número. Vuelve a iniciar la conexión.", 409);
+    }
 
     const [saved] = await db
       .insert(connections)
       .values({
         ...row,
         easyConnectSessionId: sessionId,
-        webhookVerifyTokenEnc: verifyToken ? encrypt(verifyToken) : null,
-        webhookUrl: stripWebhookSecret(full.webhook_url || body.webhook_url || null),
+        webhookVerifyTokenEnc: encrypt(verifyToken),
+        webhookUrl,
       })
       .onConflictDoUpdate({
         target: connections.easyConnectionId,
         set: {
           ...row,
-          webhookUrl: stripWebhookSecret(full.webhook_url || body.webhook_url || null),
-          ...(verifyToken ? { webhookVerifyTokenEnc: encrypt(verifyToken) } : {}),
+          webhookUrl,
+          webhookVerifyTokenEnc: encrypt(verifyToken),
         },
       })
       .returning();

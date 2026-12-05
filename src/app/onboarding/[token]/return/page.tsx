@@ -61,7 +61,7 @@ function ReturnInner() {
             <>
               <h1 className="font-display text-2xl font-semibold text-accent">Conexión lista</h1>
               <p className="mt-2 text-sm text-muted">
-                El número quedó registrado. Ya puedes ver su estado en tu panel.
+                El número quedó registrado y los mensajes llegarán al webhook de tu panel.
               </p>
               <Link
                 href={connectionId ? `/app/conexiones/${connectionId}` : "/app/conexiones"}

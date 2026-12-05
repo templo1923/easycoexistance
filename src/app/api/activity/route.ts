@@ -1,8 +1,9 @@
-import { desc, eq } from "drizzle-orm";
+﻿import { desc, eq } from "drizzle-orm";
 import { isAdmin, requireAccount } from "@/lib/auth";
 import { handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { connectionEvents, connections } from "@/lib/db/schema";
+import { ownedConnectionsFilter } from "@/lib/developer";
 
 export const runtime = "nodejs";
 
@@ -24,7 +25,7 @@ export async function GET(req: Request) {
       })
       .from(connectionEvents)
       .innerJoin(connections, eq(connectionEvents.connectionId, connections.id))
-      .where(all ? undefined : eq(connections.accountId, account.id))
+      .where(all ? undefined : await ownedConnectionsFilter(account.id))
       .orderBy(desc(connectionEvents.occurredAt))
       .limit(15);
 
