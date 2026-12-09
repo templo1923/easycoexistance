@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 
 type WebhookCopy = {
   title: string;
@@ -36,7 +35,6 @@ export function OnboardingConnect({
   defaultVerifyToken: string;
   copy: WebhookCopy;
 }) {
-  const router = useRouter();
   const [url, setUrl] = useState(defaultWebhookUrl);
   const [verifyToken, setVerifyToken] = useState(defaultVerifyToken);
   const [showNotice, setShowNotice] = useState(false);
@@ -51,35 +49,32 @@ export function OnboardingConnect({
     verify_token: string;
   } | null>(null);
 
+  // Si esta ruta de onboarding se carga dentro de un popup (por ejemplo tras cancelar),
+  // avisa a la ventana base y cierra la ventanita para no duplicar la vista adentro.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.opener && !window.opener.closed && window.opener !== window) {
+      window.opener.postMessage(
+        {
+          type: "WHATSAPP_ONBOARDING_POPUP_RETURN",
+          token,
+        },
+        window.location.origin
+      );
+      const timer = setTimeout(() => {
+        window.close();
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [token]);
+
   useEffect(() => {
     function handleMessage(event: MessageEvent) {
       if (event.origin !== window.location.origin) return;
 
-      if (event.data?.type === "WHATSAPP_CONNECT_RESULT") {
-        if (popupRef.current && !popupRef.current.closed) {
-          popupRef.current.close();
-        }
-        popupRef.current = null;
-        setWaitingPopup(false);
-        setLoading(false);
-
-        if (event.data?.status === "ok") {
-          router.push(
-            event.data?.connectionId
-              ? `/app/conexiones/${event.data.connectionId}`
-              : "/app/conexiones"
-          );
-        } else {
-          setError(
-            typeof event.data?.message === "string" && event.data.message.trim()
-              ? event.data.message
-              : "No se pudo completar. La conexión fue cancelada."
-          );
-        }
-        return;
-      }
-
       if (
+        event.data?.type === "WHATSAPP_ONBOARDING_POPUP_RETURN" ||
+        event.data?.type === "WHATSAPP_CONNECT_RESULT" ||
         event.data?.type === "WHATSAPP_EMBED_DONE" ||
         event.data?.type === "WHATSAPP_EMBED_CLOSED"
       ) {
@@ -89,13 +84,25 @@ export function OnboardingConnect({
         popupRef.current = null;
         setWaitingPopup(false);
         setLoading(false);
-        router.refresh();
+        window.focus();
+
+        if (
+          event.data?.type === "WHATSAPP_ONBOARDING_POPUP_RETURN" ||
+          event.data?.status === "cancelled" ||
+          event.data?.status === "error"
+        ) {
+          setError(
+            typeof event.data?.message === "string" && event.data.message.trim()
+              ? event.data.message
+              : "La conexión fue cancelada o no se completó. Puedes intentarlo de nuevo."
+          );
+        }
       }
     }
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     if (!waitingPopup) return;
@@ -106,12 +113,12 @@ export function OnboardingConnect({
         popupRef.current = null;
         setWaitingPopup(false);
         setLoading(false);
-        router.refresh();
+        window.focus();
       }
     }, 500);
 
     return () => clearInterval(interval);
-  }, [waitingPopup, router]);
+  }, [waitingPopup]);
 
   function openCompactPopup() {
     const width = 480;
