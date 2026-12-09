@@ -10,28 +10,58 @@ function ReturnInner() {
   const [message, setMessage] = useState("");
   const [connectionId, setConnectionId] = useState<string | null>(null);
 
+  function notifyOpenerAndClose(payload: Record<string, unknown>) {
+    if (typeof window === "undefined") return false;
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage(
+        {
+          type: "WHATSAPP_CONNECT_RESULT",
+          ...payload,
+        },
+        window.location.origin
+      );
+      setTimeout(() => {
+        window.close();
+      }, 120);
+      return true;
+    }
+    return false;
+  }
+
   useEffect(() => {
     const session = params.get("session") || "";
     const connection_id = params.get("connection_id") || "";
     const external_ref = params.get("external_ref") || "";
     const status = params.get("status") || "";
+
     if (!session) {
+      const msg = "No llegó el parámetro session.";
       setState("error");
-      setMessage("No llegó el parámetro session.");
+      setMessage(msg);
+      notifyOpenerAndClose({ status: "error", message: msg, externalRef: external_ref });
       return;
     }
+
     if (status === "cancelled") {
+      const msg = "La conexión fue cancelada.";
       setState("error");
-      setMessage("La conexión fue cancelada.");
+      setMessage(msg);
+      notifyOpenerAndClose({ status: "cancelled", message: msg, externalRef: external_ref });
       return;
     }
+
     const verify = sessionStorage.getItem(`ec_verify:${external_ref}`) || "";
     const webhookUrl = sessionStorage.getItem(`ec_webhook:${external_ref}`) || "";
+
     if (!verify) {
+      const msg =
+        "No encontramos el verify token. Vuelve a iniciar la conexión desde el mismo navegador.";
       setState("error");
-      setMessage("No encontramos el verify token. Vuelve a iniciar la conexión desde el mismo navegador.");
+      setMessage(msg);
+      notifyOpenerAndClose({ status: "error", message: msg, externalRef: external_ref });
       return;
     }
+
     fetch("/api/connect/finalize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -48,10 +78,17 @@ function ReturnInner() {
         if (!r.ok) throw new Error(j.error || "No se pudo finalizar");
         setConnectionId(j.connectionId);
         setState("ok");
+        notifyOpenerAndClose({
+          status: "ok",
+          connectionId: j.connectionId,
+          externalRef: external_ref,
+        });
       })
       .catch((e) => {
+        const msg = (e as Error).message;
         setState("error");
-        setMessage((e as Error).message);
+        setMessage(msg);
+        notifyOpenerAndClose({ status: "error", message: msg, externalRef: external_ref });
       });
   }, [params]);
 
@@ -65,7 +102,10 @@ function ReturnInner() {
             <p className="mt-2 text-sm text-muted">
               El número quedó registrado y los mensajes llegarán al webhook de tu panel.
             </p>
-            <Link href={connectionId ? `/app/conexiones/${connectionId}` : "/app/conexiones"} className="btn-primary mt-4">
+            <Link
+              href={connectionId ? `/app/conexiones/${connectionId}` : "/app/conexiones"}
+              className="btn-primary mt-4"
+            >
               Ver radiografía
             </Link>
           </>
@@ -74,7 +114,9 @@ function ReturnInner() {
           <>
             <h1 className="font-display text-xl font-semibold text-red-600">No se pudo completar</h1>
             <p className="mt-2 text-sm text-muted">{message}</p>
-            <Link href="/app/conectar" className="btn-ghost mt-4">Intentar de nuevo</Link>
+            <Link href="/app/conectar" className="btn-ghost mt-4">
+              Intentar de nuevo
+            </Link>
           </>
         )}
       </div>

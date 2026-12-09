@@ -21,6 +21,31 @@ export default function Conectar() {
   useEffect(() => {
     function handleMessage(event: MessageEvent) {
       if (event.origin !== window.location.origin) return;
+
+      if (event.data?.type === "WHATSAPP_CONNECT_RESULT") {
+        if (popupRef.current && !popupRef.current.closed) {
+          popupRef.current.close();
+        }
+        popupRef.current = null;
+        setWaitingPopup(false);
+        setLoading(false);
+
+        if (event.data?.status === "ok") {
+          router.push(
+            event.data?.connectionId
+              ? `/app/conexiones/${event.data.connectionId}`
+              : "/app/conexiones"
+          );
+        } else {
+          setError(
+            typeof event.data?.message === "string" && event.data.message.trim()
+              ? event.data.message
+              : "No se pudo completar. La conexión fue cancelada."
+          );
+        }
+        return;
+      }
+
       if (
         event.data?.type === "WHATSAPP_EMBED_DONE" ||
         event.data?.type === "WHATSAPP_EMBED_CLOSED"
@@ -255,3 +280,4 @@ export default function Conectar() {
     </div>
   );
 }
+
