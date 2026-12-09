@@ -1,29 +1,59 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export default function Conectar() {
   const router = useRouter();
   const [webhookUrl, setWebhookUrl] = useState("");
   const [verifyToken, setVerifyToken] = useState("");
+  const [showNotice, setShowNotice] = useState(false);
   const [loading, setLoading] = useState(false);
   const [waitingPopup, setWaitingPopup] = useState(false);
   const [error, setError] = useState("");
 
+  const popupRef = useRef<Window | null>(null);
+  const pendingPayloadRef = useRef<{
+    webhook_url: string;
+    webhook_verify_token: string;
+  } | null>(null);
+
   useEffect(() => {
     function handleMessage(event: MessageEvent) {
       if (event.origin !== window.location.origin) return;
-      if (event.data?.type === "WHATSAPP_EMBED_DONE") {
+      if (
+        event.data?.type === "WHATSAPP_EMBED_DONE" ||
+        event.data?.type === "WHATSAPP_EMBED_CLOSED"
+      ) {
+        if (popupRef.current && !popupRef.current.closed) {
+          popupRef.current.close();
+        }
+        popupRef.current = null;
         setWaitingPopup(false);
         setLoading(false);
-        router.push("/app/conexiones");
+        router.push("/app");
       }
     }
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
   }, [router]);
+
+  useEffect(() => {
+    if (!waitingPopup) return;
+
+    const interval = setInterval(() => {
+      if (popupRef.current && popupRef.current.closed) {
+        clearInterval(interval);
+        popupRef.current = null;
+        setWaitingPopup(false);
+        setLoading(false);
+        router.push("/app");
+      }
+    }, 500);
+
+    return () => clearInterval(interval);
+  }, [waitingPopup, router]);
 
   function openCompactPopup() {
     const width = 480;
@@ -38,7 +68,7 @@ export default function Conectar() {
     );
   }
 
-  async function submit(e: React.FormEvent) {
+  function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
 
@@ -70,33 +100,45 @@ export default function Conectar() {
       return;
     }
 
+    pendingPayloadRef.current = {
+      webhook_url: cleanUrl,
+      webhook_verify_token: cleanToken,
+    };
+    setShowNotice(true);
+  }
+
+  async function confirmAndOpenPopup() {
+    const payload = pendingPayloadRef.current;
+    if (!payload) return;
+
+    setError("");
     setLoading(true);
     const popup = openCompactPopup();
+    popupRef.current = popup;
 
     try {
       const res = await fetch("/api/connect/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          webhook_url: cleanUrl,
-          webhook_verify_token: cleanToken,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo crear la sesión");
 
-      sessionStorage.setItem(`ec_verify:${data.externalRef}`, cleanToken);
-      sessionStorage.setItem(`ec_webhook:${data.externalRef}`, cleanUrl);
+      sessionStorage.setItem(`ec_verify:${data.externalRef}`, payload.webhook_verify_token);
+      sessionStorage.setItem(`ec_webhook:${data.externalRef}`, payload.webhook_url);
 
       if (popup) {
         popup.location.href = data.url;
         popup.focus();
+        setShowNotice(false);
         setWaitingPopup(true);
       } else {
         window.location.href = data.url;
       }
     } catch (e) {
       if (popup && !popup.closed) popup.close();
+      popupRef.current = null;
       setError((e as Error).message);
       setLoading(false);
       setWaitingPopup(false);
@@ -111,7 +153,7 @@ export default function Conectar() {
         tendrá dónde entregarlos.
       </p>
 
-      <form onSubmit={submit} className="card mt-6 space-y-4 p-6" noValidate>
+      <form onSubmit={handleFormSubmit} className="card mt-6 space-y-4 p-6" noValidate>
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="font-semibold">Webhook obligatorio</p>
           <p className="mt-1 text-xs leading-relaxed">
@@ -160,25 +202,55 @@ export default function Conectar() {
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
-        {waitingPopup && (
-          <p className="text-xs text-muted">
-            Ventana emergente abierta. Completa el proceso en Meta y escanea el QR; al terminar
-            volverás a conexiones.
-          </p>
+        {showNotice && (
+          <div className="rounded-xl border border-border bg-surface-2/80 p-4 space-y-3">
+            <p className="text-sm font-medium">Antes de abrir la ventana de conexión</p>
+            <p className="text-xs leading-relaxed text-muted">
+              Se abrirá una ventana emergente para el registro oficial de Meta a través del
+              conector técnico. Completa los pasos ahí y, al cerrar o terminar, volverás a la
+              pantalla inicial.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={confirmAndOpenPopup}
+                className="btn-primary px-4 py-2 text-sm disabled:opacity-60"
+              >
+                {loading ? "Abriendo ventana…" : "Abrir ventana de conexión"}
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setShowNotice(false)}
+                className="btn-ghost px-4 py-2 text-sm"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
         )}
 
-        <button type="submit" disabled={loading} className="btn-primary w-full py-3 disabled:opacity-60">
-          {loading ? "Creando sesión…" : "Conectar WhatsApp"}
-        </button>
+        {!showNotice && (
+          <button
+            type="submit"
+            disabled={loading}
+            className="btn-primary w-full py-3 disabled:opacity-60"
+          >
+            {loading ? "Creando sesión…" : "Conectar WhatsApp"}
+          </button>
+        )}
 
-        <p className="text-xs text-muted">
-          Se abrirá una ventana emergente con el flujo de registro de Meta a través de
-          EasyCoexistence.
-        </p>
+        {waitingPopup && (
+          <p className="text-xs text-muted">
+            Ventana de conexión abierta. Si cancelas o cierras la ventana, regresarás a la
+            pantalla inicial.
+          </p>
+        )}
       </form>
 
-      <button onClick={() => router.push("/app/conexiones")} className="btn-ghost mt-4">
-        Volver a conexiones
+      <button onClick={() => router.push("/app")} className="btn-ghost mt-4">
+        Volver al inicio
       </button>
     </div>
   );
