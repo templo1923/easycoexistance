@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { auth } from "@clerk/nextjs/server";
@@ -23,7 +24,10 @@ function Shell({
     <div className="min-h-screen bg-background">
       <header className="border-b border-border">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4">
-          <Link href="/" className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight">
+          <Link
+            href="/"
+            className="flex items-center gap-2 font-display text-lg font-semibold tracking-tight"
+          >
             {brandLogoUrl ? (
               <span
                 className="size-7 rounded-lg bg-contain bg-center bg-no-repeat"
@@ -152,7 +156,12 @@ export default async function OnboardingPage({
 
   const { link, tenant, accountName } = found;
   const settings = await getAccountSettings(link.accountId, accountName);
-  const lang = query.lang === "en" || query.lang === "es" ? query.lang : settings.defaultLocale === "en" ? "en" : "es";
+  const lang =
+    query.lang === "en" || query.lang === "es"
+      ? query.lang
+      : settings.defaultLocale === "en"
+        ? "en"
+        : "es";
   const text = COPY[lang];
   const brandName = settings.brandName || accountName || "Coexis";
 
@@ -230,16 +239,18 @@ export default async function OnboardingPage({
 
         <div className="mt-6">
           {userId ? (
-            <OnboardingConnect
-              token={token}
-              color={settings.brandColor}
-              cta={text.connect}
-              loadingLabel={text.connecting}
-              hint={text.hint}
-              defaultWebhookUrl={link.webhookUrl || ""}
-              defaultVerifyToken={defaultVerifyToken}
-              copy={text.webhook}
-            />
+            <Suspense fallback={<p className="text-sm text-muted">Cargando…</p>}>
+              <OnboardingConnect
+                token={token}
+                color={settings.brandColor}
+                cta={text.connect}
+                loadingLabel={text.connecting}
+                hint={text.hint}
+                defaultWebhookUrl={link.webhookUrl || ""}
+                defaultVerifyToken={defaultVerifyToken}
+                copy={text.webhook}
+              />
+            </Suspense>
           ) : (
             <>
               <Link
@@ -271,7 +282,12 @@ export default async function OnboardingPage({
               </a>
             )}
             {settings.website && (
-              <a href={settings.website} target="_blank" rel="noreferrer" className="hover:text-foreground">
+              <a
+                href={settings.website}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-foreground"
+              >
                 {settings.website.replace(/^https?:\/\//, "")}
               </a>
             )}
