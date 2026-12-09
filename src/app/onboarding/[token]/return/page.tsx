@@ -17,15 +17,44 @@ function ReturnInner() {
     const connection_id = params.get("connection_id") || "";
     const status = params.get("status") || "";
     if (!token) return;
-    if (!session) {
-      setState("error");
-      setMessage("No llegó el parámetro session.");
-      return;
+
+    function notifyOpenerAndClose(payload: Record<string, unknown>) {
+      if (typeof window === "undefined") return undefined;
+      if (window.opener && !window.opener.closed && window.opener !== window) {
+        window.opener.postMessage(
+          {
+            type: "WHATSAPP_CONNECT_RESULT",
+            token,
+            ...payload,
+          },
+          window.location.origin
+        );
+        const timer = setTimeout(() => {
+          window.close();
+        }, 120);
+        return () => clearTimeout(timer);
+      }
+      return undefined;
     }
-    if (status === "cancelled") {
+
+    if (!session) {
+      const msg = "No llegó el parámetro session.";
       setState("error");
-      setMessage("La conexión fue cancelada.");
-      return;
+      setMessage(msg);
+      return notifyOpenerAndClose({
+        status: "error",
+        message: msg,
+      });
+    }
+
+    if (status === "cancelled") {
+      const msg = "La conexión fue cancelada.";
+      setState("error");
+      setMessage(msg);
+      return notifyOpenerAndClose({
+        status: "cancelled",
+        message: msg,
+      });
     }
 
     fetch(`/api/onboarding/${token}/finalize`, {
@@ -38,10 +67,19 @@ function ReturnInner() {
         if (!r.ok) throw new Error(j.error || "No se pudo finalizar");
         setConnectionId(j.connectionId);
         setState("ok");
+        notifyOpenerAndClose({
+          status: "ok",
+          connectionId: j.connectionId,
+        });
       })
       .catch((e) => {
+        const msg = (e as Error).message;
         setState("error");
-        setMessage((e as Error).message);
+        setMessage(msg);
+        notifyOpenerAndClose({
+          status: "error",
+          message: msg,
+        });
       });
   }, [params, token]);
 
