@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export default function Conectar() {
@@ -8,7 +8,35 @@ export default function Conectar() {
   const [webhookUrl, setWebhookUrl] = useState("");
   const [verifyToken, setVerifyToken] = useState("");
   const [loading, setLoading] = useState(false);
+  const [waitingPopup, setWaitingPopup] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    function handleMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === "WHATSAPP_EMBED_DONE") {
+        setWaitingPopup(false);
+        setLoading(false);
+        router.push("/app/conexiones");
+      }
+    }
+
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, [router]);
+
+  function openCompactPopup() {
+    const width = 480;
+    const height = 660;
+    const left = Math.max(0, Math.round(window.screen.width / 2 - width / 2));
+    const top = Math.max(0, Math.round(window.screen.height / 2 - height / 2));
+
+    return window.open(
+      "",
+      "MetaWhatsAppConnect",
+      `width=${width},height=${height},top=${top},left=${left},toolbar=no,menubar=no,scrollbars=yes,resizable=no,location=no,status=no`
+    );
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -43,6 +71,8 @@ export default function Conectar() {
     }
 
     setLoading(true);
+    const popup = openCompactPopup();
+
     try {
       const res = await fetch("/api/connect/session", {
         method: "POST",
@@ -54,12 +84,22 @@ export default function Conectar() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo crear la sesión");
+
       sessionStorage.setItem(`ec_verify:${data.externalRef}`, cleanToken);
       sessionStorage.setItem(`ec_webhook:${data.externalRef}`, cleanUrl);
-      window.location.href = data.url;
+
+      if (popup) {
+        popup.location.href = data.url;
+        popup.focus();
+        setWaitingPopup(true);
+      } else {
+        window.location.href = data.url;
+      }
     } catch (e) {
+      if (popup && !popup.closed) popup.close();
       setError((e as Error).message);
       setLoading(false);
+      setWaitingPopup(false);
     }
   }
 
@@ -120,12 +160,20 @@ export default function Conectar() {
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
+        {waitingPopup && (
+          <p className="text-xs text-muted">
+            Ventana emergente abierta. Completa el proceso en Meta y escanea el QR; al terminar
+            volverás a conexiones.
+          </p>
+        )}
+
         <button type="submit" disabled={loading} className="btn-primary w-full py-3 disabled:opacity-60">
           {loading ? "Creando sesión…" : "Conectar WhatsApp"}
         </button>
+
         <p className="text-xs text-muted">
-          Se abrirá la página de EasyCoexistence con el registro de Meta. El popup muestra
-          EasyCoexistence; no es white-label.
+          Se abrirá una ventana emergente con el flujo de registro de Meta a través de
+          EasyCoexistence.
         </p>
       </form>
 
