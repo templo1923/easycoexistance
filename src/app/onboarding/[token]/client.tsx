@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 type WebhookCopy = {
   title: string;
@@ -35,13 +36,97 @@ export function OnboardingConnect({
   defaultVerifyToken: string;
   copy: WebhookCopy;
 }) {
+  const router = useRouter();
   const [url, setUrl] = useState(defaultWebhookUrl);
   const [verifyToken, setVerifyToken] = useState(defaultVerifyToken);
+  const [showNotice, setShowNotice] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [waitingPopup, setWaitingPopup] = useState(false);
   const [error, setError] = useState("");
   const hasPrefill = Boolean(defaultWebhookUrl || defaultVerifyToken);
 
-  async function start(e: React.FormEvent) {
+  const popupRef = useRef<Window | null>(null);
+  const pendingPayloadRef = useRef<{
+    webhook_url: string;
+    verify_token: string;
+  } | null>(null);
+
+  useEffect(() => {
+    function handleMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return;
+
+      if (event.data?.type === "WHATSAPP_CONNECT_RESULT") {
+        if (popupRef.current && !popupRef.current.closed) {
+          popupRef.current.close();
+        }
+        popupRef.current = null;
+        setWaitingPopup(false);
+        setLoading(false);
+
+        if (event.data?.status === "ok") {
+          router.push(
+            event.data?.connectionId
+              ? `/app/conexiones/${event.data.connectionId}`
+              : "/app/conexiones"
+          );
+        } else {
+          setError(
+            typeof event.data?.message === "string" && event.data.message.trim()
+              ? event.data.message
+              : "No se pudo completar. La conexión fue cancelada."
+          );
+        }
+        return;
+      }
+
+      if (
+        event.data?.type === "WHATSAPP_EMBED_DONE" ||
+        event.data?.type === "WHATSAPP_EMBED_CLOSED"
+      ) {
+        if (popupRef.current && !popupRef.current.closed) {
+          popupRef.current.close();
+        }
+        popupRef.current = null;
+        setWaitingPopup(false);
+        setLoading(false);
+        router.refresh();
+      }
+    }
+
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, [router]);
+
+  useEffect(() => {
+    if (!waitingPopup) return;
+
+    const interval = setInterval(() => {
+      if (popupRef.current && popupRef.current.closed) {
+        clearInterval(interval);
+        popupRef.current = null;
+        setWaitingPopup(false);
+        setLoading(false);
+        router.refresh();
+      }
+    }, 500);
+
+    return () => clearInterval(interval);
+  }, [waitingPopup, router]);
+
+  function openCompactPopup() {
+    const width = 480;
+    const height = 660;
+    const left = Math.max(0, Math.round(window.screen.width / 2 - width / 2));
+    const top = Math.max(0, Math.round(window.screen.height / 2 - height / 2));
+
+    return window.open(
+      "",
+      "MetaWhatsAppOnboarding",
+      `width=${width},height=${height},top=${top},left=${left},toolbar=no,menubar=no,scrollbars=yes,resizable=no,location=no,status=no`
+    );
+  }
+
+  function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
 
@@ -73,24 +158,55 @@ export function OnboardingConnect({
       return;
     }
 
+    pendingPayloadRef.current = {
+      webhook_url: cleanUrl,
+      verify_token: cleanToken,
+    };
+    setShowNotice(true);
+  }
+
+  async function confirmAndOpenPopup() {
+    const payload = pendingPayloadRef.current;
+    if (!payload) return;
+
+    setError("");
     setLoading(true);
+    const popup = openCompactPopup();
+    popupRef.current = popup;
+
     try {
       const res = await fetch(`/api/onboarding/${token}/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ webhook_url: cleanUrl, verify_token: cleanToken }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo iniciar la conexión");
-      window.location.href = data.url;
+
+      if (data.externalRef) {
+        sessionStorage.setItem(`ec_verify:${data.externalRef}`, payload.verify_token);
+        sessionStorage.setItem(`ec_webhook:${data.externalRef}`, payload.webhook_url);
+      }
+
+      if (popup) {
+        popup.location.href = data.url;
+        popup.focus();
+        setShowNotice(false);
+        setWaitingPopup(true);
+      } else {
+        window.location.href = data.url;
+      }
     } catch (e) {
+      if (popup && !popup.closed) popup.close();
+      popupRef.current = null;
       setError((e as Error).message);
       setLoading(false);
+      setWaitingPopup(false);
     }
   }
 
   return (
-    <form onSubmit={start} className="space-y-3" noValidate>
+    <form onSubmit={handleFormSubmit} className="space-y-3" noValidate>
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
         <p className="font-semibold">{copy.title}</p>
         <p className="mt-1 text-xs leading-relaxed">{copy.notice}</p>
@@ -134,14 +250,52 @@ export function OnboardingConnect({
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="btn-primary w-full py-3 disabled:opacity-60"
-        style={{ backgroundColor: color }}
-      >
-        {loading ? loadingLabel : cta}
-      </button>
+      {showNotice && (
+        <div className="rounded-xl border border-border bg-surface-2/80 p-3 space-y-2">
+          <p className="text-xs font-medium">Antes de abrir la ventana de conexión</p>
+          <p className="text-xs leading-relaxed text-muted">
+            Se abrirá una ventana emergente para completar el registro. Al cerrar o terminar,
+            volverás a esta pantalla.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={confirmAndOpenPopup}
+              className="btn-primary px-4 py-2 text-xs disabled:opacity-60"
+              style={{ backgroundColor: color }}
+            >
+              {loading ? loadingLabel : cta}
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => setShowNotice(false)}
+              className="btn-ghost px-4 py-2 text-xs"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!showNotice && (
+        <button
+          type="submit"
+          disabled={loading}
+          className="btn-primary w-full py-3 disabled:opacity-60"
+          style={{ backgroundColor: color }}
+        >
+          {loading ? loadingLabel : cta}
+        </button>
+      )}
+
+      {waitingPopup && (
+        <p className="text-xs text-muted">
+          Ventana de conexión abierta. Si cancelas o cierras la ventana, volverás aquí.
+        </p>
+      )}
+
       <p className="text-xs text-muted">{hint}</p>
     </form>
   );
