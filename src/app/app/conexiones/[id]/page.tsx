@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { ArrowLeftRight, RefreshCw } from "lucide-react";
 import {
   qualityColor,
   qualityLabel,
@@ -15,6 +16,7 @@ import {
   templateStatusColor,
   templateStatusLabel,
 } from "@/lib/format";
+import type { CompareRow, CompareStatus } from "@/lib/compare";
 
 type Conn = {
   id: string;
@@ -40,7 +42,7 @@ type Conn = {
   access: "owner" | "tenant" | "admin";
 };
 
-const TABS = ["Resumen", "Salud", "Plantillas", "Webhook", "Historial"] as const;
+const TABS = ["Resumen", "Salud", "Validación", "Plantillas", "Webhook", "Historial"] as const;
 type Tab = (typeof TABS)[number];
 
 async function getJson(url: string, init?: RequestInit) {
@@ -204,6 +206,7 @@ export default function Detalle() {
       <div className="mt-5">
         {tab === "Resumen" && <Resumen conn={conn} />}
         {tab === "Salud" && <Salud conn={conn} />}
+        {tab === "Validación" && <Validacion conn={conn} />}
         {tab === "Plantillas" && <PlantillasTab id={conn.id} />}
         {tab === "Webhook" && <Webhook conn={conn} onChange={load} />}
         {tab === "Historial" && <Historial id={conn.id} />}
@@ -358,6 +361,183 @@ function Salud({ conn }: { conn: Conn }) {
           <Row label="Categoría" value={profile.vertical} />
         </div>
       </div>
+    </div>
+  );
+}
+
+type CompareResponse = {
+  fetchedAt: string;
+  easy: any;
+  meta: any;
+  metaAvailable: boolean;
+  comparison: CompareRow[];
+  errors: Record<string, string>;
+};
+
+const COMPARE_BADGES: Record<CompareStatus, string> = {
+  match: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  diff: "border-amber-200 bg-amber-50 text-amber-700",
+  easy_only: "border-sky-200 bg-sky-50 text-sky-700",
+  meta_only: "border-violet-200 bg-violet-50 text-violet-700",
+  unavailable: "border-border bg-surface-2 text-muted",
+};
+
+const COMPARE_LABELS: Record<CompareStatus, string> = {
+  match: "Coincide",
+  diff: "Difiere",
+  easy_only: "Solo Easy",
+  meta_only: "Solo Meta",
+  unavailable: "Sin dato",
+};
+
+function compareValue(value: unknown) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Sí" : "No";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function Validacion({ conn }: { conn: Conn }) {
+  const [data, setData] = useState<CompareResponse | null>(null);
+  const [err, setErr] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr("");
+    try {
+      const j = await getJson(`/api/connections/${conn.id}/compare`);
+      setData(j);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [conn.id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const summary = (data?.comparison || []).reduce<Record<string, number>>((acc, row) => {
+    acc[row.status] = (acc[row.status] || 0) + 1;
+    return acc;
+  }, {});
+  const errors = Object.entries(data?.errors || {});
+
+  return (
+    <div className="space-y-4">
+      <div className="card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 font-semibold">
+              <ArrowLeftRight className="size-4 text-accent" />
+              Validación Easy vs Meta
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              Consulta real a EasyCoexistence y a Meta con el token del número. No muestra tokens.
+            </p>
+            {data && (
+              <p className="mt-1 text-xs text-muted">Última consulta: {formatDate(data.fetchedAt)}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button onClick={load} disabled={loading} className="btn-ghost">
+              <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+              {loading ? "Consultando..." : "Consultar ahora"}
+            </button>
+            {data && <Copy value={JSON.stringify(data, null, 2)} />}
+          </div>
+        </div>
+
+        {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
+
+        {data && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <span className="badge border-emerald-200 bg-emerald-50 text-emerald-700">
+              Coinciden {summary.match || 0}
+            </span>
+            <span className="badge border-amber-200 bg-amber-50 text-amber-700">
+              Difieren {summary.diff || 0}
+            </span>
+            <span className="badge border-sky-200 bg-sky-50 text-sky-700">
+              Solo Easy {summary.easy_only || 0}
+            </span>
+            <span className="badge border-violet-200 bg-violet-50 text-violet-700">
+              Solo Meta {summary.meta_only || 0}
+            </span>
+            <span className="badge border-border bg-surface-2 text-muted">
+              Sin dato {summary.unavailable || 0}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {data && !data.metaAvailable && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          Meta no se pudo consultar: {data.errors.meta || "sin token o sin IDs"}.
+          {!conn.tokenReady && " Reconecta el número para obtener un token válido."}
+        </div>
+      )}
+
+      {errors.length > 0 && (
+        <div className="card p-5">
+          <h3 className="text-sm font-semibold">Errores de la consulta</h3>
+          <div className="mt-2 space-y-1 text-xs text-muted">
+            {errors.map(([key, value]) => (
+              <div key={key}>
+                <span className="font-mono">{key}</span>: {value}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {data && (
+        <div className="card overflow-x-auto">
+          <table className="w-full min-w-[720px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted">
+                <th className="px-4 py-3 font-semibold">Campo</th>
+                <th className="px-4 py-3 font-semibold">EasyCoexistence</th>
+                <th className="px-4 py-3 font-semibold">Meta Graph API</th>
+                <th className="px-4 py-3 text-right font-semibold">Comparación</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.comparison.map((row) => (
+                <tr
+                  key={row.key}
+                  className={`border-b border-border last:border-0 ${
+                    row.status === "diff" ? "bg-amber-50/60" : ""
+                  }`}
+                >
+                  <td className="px-4 py-2.5">
+                    <div className="font-medium">{row.label}</div>
+                    {row.note && <div className="mt-0.5 text-[11px] text-muted">{row.note}</div>}
+                  </td>
+                  <td className="break-all px-4 py-2.5">{compareValue(row.easy)}</td>
+                  <td className="break-all px-4 py-2.5">{compareValue(row.meta)}</td>
+                  <td className="px-4 py-2.5 text-right">
+                    <span className={`badge ${COMPARE_BADGES[row.status]}`}>
+                      {COMPARE_LABELS[row.status]}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {data && (
+        <details className="card p-5">
+          <summary className="cursor-pointer text-sm font-semibold">Ver JSON crudo</summary>
+          <pre className="mt-3 max-h-96 overflow-auto rounded-lg bg-surface-2 p-3 text-xs">
+            {JSON.stringify({ easy: data.easy, meta: data.meta, errors: data.errors }, null, 2)}
+          </pre>
+        </details>
+      )}
     </div>
   );
 }
