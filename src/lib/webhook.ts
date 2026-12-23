@@ -10,7 +10,8 @@ export function isValidWebhookUrl(value: string) {
     if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return false;
     const host = url.hostname.toLowerCase();
     if (host === "localhost" || host.endsWith(".local")) return false;
-    if (/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return false;
+    if (host === "0.0.0.0" || host === "::1" || host === "[::1]" || host === "::" || host === "[::]") return false;
+    if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false;
     return true;
   } catch {
     return false;

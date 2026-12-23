@@ -15,7 +15,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     if (!language) return fail("Falta language");
     const decoded = decodeURIComponent(name);
 
-    const { conn } = await requireConnection(id);
+    const { conn } = await requireConnection(id, { allowTenant: false });
     if (!conn.wabaId) return fail("Falta waba_id", 409);
 
     const db = getDb();

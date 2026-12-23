@@ -14,7 +14,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   try {
     const { id } = await params;
     const { conn } = await requireConnection(id);
-    const inbound = await easy.getInbound(conn.easyConnectionId);
+    if (conn.provider === "openbsp") {
+      return fail("El modo inbound es solo para conexiones de EasyCoexistence", 409);
+    }
+    const inbound = await easy.getInbound(conn.easyConnectionId!);
     return ok({ ...inbound, hasSecret: !!conn.inboundForwardSecretEnc });
   } catch (e) {
     return handleError(e);
@@ -24,7 +27,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { conn } = await requireConnection(id);
+    const { conn } = await requireConnection(id, { allowTenant: false });
+    if (conn.provider === "openbsp") {
+      return fail("El modo inbound es solo para conexiones de EasyCoexistence", 409);
+    }
     const body = await req.json().catch(() => ({}));
     const mode = body.mode === "managed" ? "managed" : body.mode === "direct" ? "direct" : null;
     if (!mode) return fail("mode debe ser direct o managed");
@@ -34,7 +40,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       return fail("forward_url debe ser HTTPS, pública y válida");
     }
 
-    const result = await easy.setInbound(conn.easyConnectionId, {
+    const result = await easy.setInbound(conn.easyConnectionId!, {
       mode,
       forward_url: mode === "managed" ? forwardUrl : null,
       rotate_secret: !!body.rotate_secret,

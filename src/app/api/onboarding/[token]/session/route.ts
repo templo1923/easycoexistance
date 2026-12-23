@@ -7,13 +7,14 @@ import { easy } from "@/lib/easy";
 import { makeExternalRef } from "@/lib/connections";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { findOnboardingLink, linkIsExpired } from "@/lib/developer";
+import { startOpenBspConnect } from "@/lib/openbsp-connect";
 import { isValidWebhookUrl, MAX_WEBHOOK_URL_LENGTH, MIN_VERIFY_TOKEN_LENGTH } from "@/lib/webhook";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request, { params }: { params: Promise<{ token: string }> }) {
   try {
-    await requireAccount();
+    const account = await requireAccount();
     const { token } = await params;
     const found = await findOnboardingLink(token);
     if (!found) return fail("Enlace no encontrado", 404);
@@ -59,6 +60,31 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
       .set({ webhookUrl, webhookVerifyTokenEnc: encrypt(verifyToken) })
       .where(eq(onboardingLinks.id, link.id));
 
+    if (link.provider === "openbsp") {
+      const service = String((body as { service?: unknown }).service || "whatsapp").trim().toLowerCase() || "whatsapp";
+      if (service !== "whatsapp") {
+        return fail("Por ahora OpenBSP solo está habilitado para WhatsApp.", 400);
+      }
+      const { session, url } = await startOpenBspConnect({
+        accountId: account.id,
+        tenantId: link.tenantId,
+        onboardingLinkId: link.id,
+        externalRef,
+        service,
+        name: link.label || found.tenant.name || found.accountName || "Coexis",
+        webhookUrl,
+        verifyToken,
+        expiresAt: link.expiresAt,
+      });
+
+      await db
+        .update(onboardingLinks)
+        .set({ pendingExternalRef: externalRef, pendingSessionId: session.id })
+        .where(eq(onboardingLinks.id, link.id));
+
+      return ok({ url, sessionId: session.id, provider: "openbsp" });
+    }
+
     const session = await easy.createSession({
       redirect_url: `${origin}/onboarding/${token}/return`,
       external_ref: externalRef,
@@ -73,7 +99,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
       .set({ pendingExternalRef: externalRef, pendingSessionId: session.id })
       .where(eq(onboardingLinks.id, link.id));
 
-    return ok({ url: session.url, sessionId: session.id });
+    return ok({ url: session.url, sessionId: session.id, provider: "easy" });
   } catch (e) {
     return handleError(e);
   }

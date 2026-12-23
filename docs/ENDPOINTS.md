@@ -114,3 +114,12 @@ Requiere `Authorization: Bearer cx_live_...` y scopes. Los endpoints de lectura 
 - Firma: `sha256=HMAC_SHA256(secret, timestamp + "." + rawBody)`.
 - Eventos actuales: `connection.connected`, `alert.opened`, `alert.resolved`, `heartbeat`, `ping`.
 - No incluyen contenido de mensajes ni access tokens.
+
+## OpenBSP (proveedor adicional)
+
+- `provider` en `/api/connect/session`, `/api/developer/links` y `/api/v1/tenants/[id]/onboarding-link` acepta `easy` (default) u `openbsp`.
+- Flujo directo: `POST /api/connect/session` con `provider: "openbsp"` crea un token de onboarding en OpenBSP y devuelve `url` + `sessionId` local. El cliente sondea `GET /api/connect/finalize?session=...&provider=openbsp` hasta que haya `connectionId`.
+- Onboarding: el enlace guarda `provider`; el cliente sondea `GET /api/onboarding/[token]/finalize?session=...`.
+- `POST /api/webhooks/openbsp`: firma Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`), dedupe en `events_inbox` (`openbsp:<id>`) y upsert de la conexión por `extra.onboarding_token_id` (fallback `verify_token`/`callback_url`).
+- `connections.provider` (`easy` | `openbsp`), `connectionType` (`coexistence` | `dedicated`), `openbspAddress` y `openbspService`; `easyConnectionId` es nullable.
+- OpenBSP (WhatsApp): `flow_type = existing_phone_number` se guarda como `coexistence`; `new_phone_number`/`only_waba` como `dedicated`.

@@ -27,7 +27,9 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   try {
     const { id } = await params;
     const { conn } = await requireConnection(id, { allowTenant: false });
-    await easy.deleteConnection(conn.easyConnectionId).catch(() => undefined);
+    if (conn.provider !== "openbsp" && conn.easyConnectionId) {
+      await easy.deleteConnection(conn.easyConnectionId).catch(() => undefined);
+    }
     await getDb().delete(connections).where(eq(connections.id, conn.id));
     return ok({ removed: true });
   } catch (e) {

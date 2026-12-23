@@ -3,7 +3,7 @@ import { requireAccount } from "@/lib/auth";
 import { handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { connections } from "@/lib/db/schema";
-import { easy } from "@/lib/easy";
+import { getCredentials } from "@/lib/creds";
 import { getConversationAnalytics } from "@/lib/meta";
 import { emptyUsage, mergeUsage, parseConversationAnalytics, type ParsedUsage } from "@/lib/usage";
 import { ownedConnectionsFilter } from "@/lib/developer";
@@ -56,11 +56,7 @@ export async function GET(req: Request) {
         }
 
         try {
-          const full = await easy.getConnection(conn.easyConnectionId, true);
-          const cred = full.credentials;
-          if (!cred?.access_token) {
-            return { ...base, error: "Easy no entregÃ³ access_token." };
-          }
+          const cred = await getCredentials(conn);
 
           const payload = await getConversationAnalytics(cred.graph_api_base, cred.access_token, conn.wabaId, {
             start,

@@ -155,6 +155,7 @@ export default async function OnboardingPage({
   }
 
   const { link, tenant, accountName } = found;
+  const isOpenBsp = link.provider === "openbsp";
   const settings = await getAccountSettings(link.accountId, accountName);
   const lang =
     query.lang === "en" || query.lang === "es"
@@ -231,7 +232,13 @@ export default async function OnboardingPage({
               </span>
               <div>
                 <p className="font-medium">{title}</p>
-                <p className="text-muted">{body}</p>
+                <p className="text-muted">
+                  {isOpenBsp && index === 2
+                    ? lang === "en"
+                      ? "The OpenBSP flow for WhatsApp opens (dedicated or coexistence)."
+                      : "Se abre el flujo de OpenBSP para WhatsApp (dedicado o coexistencia)."
+                    : body}
+                </p>
               </div>
             </div>
           ))}
@@ -242,10 +249,17 @@ export default async function OnboardingPage({
             <Suspense fallback={<p className="text-sm text-muted">Cargando…</p>}>
               <OnboardingConnect
                 token={token}
+                provider={isOpenBsp ? "openbsp" : "easy"}
                 color={settings.brandColor}
                 cta={text.connect}
                 loadingLabel={text.connecting}
-                hint={text.hint}
+                hint={
+                  isOpenBsp
+                    ? lang === "en"
+                      ? "The OpenBSP window will open to register your WhatsApp number."
+                      : "Se abrirá la ventana de OpenBSP con el registro de WhatsApp."
+                    : text.hint
+                }
                 defaultWebhookUrl={link.webhookUrl || ""}
                 defaultVerifyToken={defaultVerifyToken}
                 copy={text.webhook}

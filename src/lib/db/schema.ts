@@ -121,8 +121,11 @@ export const connections = pgTable(
       .references(() => accounts.id, { onDelete: "cascade" }),
     tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
 
-    easyConnectionId: text("easy_connection_id").notNull().unique(),
+    provider: text("provider").notNull().default("easy"),
+    easyConnectionId: text("easy_connection_id").unique(),
     easyConnectSessionId: text("easy_connect_session_id"),
+    openbspAddress: text("openbsp_address"),
+    openbspService: text("openbsp_service"),
     externalRef: text("external_ref").notNull().unique(),
 
     phone: text("phone"),
@@ -158,6 +161,7 @@ export const connections = pgTable(
     index("connections_tenant_idx").on(t.tenantId),
     index("connections_waba_idx").on(t.wabaId),
     index("connections_status_idx").on(t.accountId, t.status),
+    uniqueIndex("connections_openbsp_address_idx").on(t.openbspService, t.openbspAddress),
   ]
 );
 
@@ -190,6 +194,7 @@ export const onboardingLinks = pgTable(
       .notNull()
       .references(() => tenants.id, { onDelete: "cascade" }),
     token: text("token").notNull().unique(),
+    provider: text("provider").notNull().default("easy"),
     label: text("label"),
     webhookUrl: text("webhook_url"),
     webhookVerifyTokenEnc: text("webhook_verify_token_enc"),
@@ -203,6 +208,38 @@ export const onboardingLinks = pgTable(
   (t) => [
     index("onboarding_links_account_idx").on(t.accountId, t.createdAt),
     index("onboarding_links_tenant_idx").on(t.tenantId, t.createdAt),
+  ]
+);
+
+export const openbspSessions = pgTable(
+  "openbsp_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+    onboardingLinkId: uuid("onboarding_link_id").references(() => onboardingLinks.id, {
+      onDelete: "set null",
+    }),
+    connectionId: uuid("connection_id").references(() => connections.id, {
+      onDelete: "set null",
+    }),
+    tokenId: text("token_id").notNull().unique(),
+    service: text("service").notNull().default("whatsapp"),
+    externalRef: text("external_ref").notNull(),
+    label: text("label"),
+    webhookUrl: text("webhook_url"),
+    verifyTokenEnc: text("verify_token_enc"),
+    verifyTokenHash: text("verify_token_hash"),
+    address: text("address"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("openbsp_sessions_account_idx").on(t.accountId, t.createdAt),
+    index("openbsp_sessions_verify_idx").on(t.verifyTokenHash),
   ]
 );
 
@@ -321,6 +358,7 @@ export type AlertDestination = typeof alertDestinations.$inferSelect;
 export type Tenant = typeof tenants.$inferSelect;
 export type ApiKey = typeof apiKeys.$inferSelect;
 export type OnboardingLink = typeof onboardingLinks.$inferSelect;
+export type OpenbspSession = typeof openbspSessions.$inferSelect;
 export type PaymentProvider = typeof paymentProviders.$inferSelect;
 export type Template = typeof templates.$inferSelect;
 export type Alert = typeof alerts.$inferSelect;

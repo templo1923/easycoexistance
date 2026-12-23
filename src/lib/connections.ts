@@ -23,6 +23,7 @@ export function publicConnection(conn: any) {
   const { webhookVerifyTokenEnc, webhookSecretEnc, inboundForwardSecretEnc, ...rest } = conn;
   return {
     ...rest,
+    provider: conn.provider || "easy",
     hasWebhookSecret: !!webhookSecretEnc,
     hasInboundSecret: !!inboundForwardSecretEnc,
   };
@@ -31,6 +32,8 @@ export function publicConnection(conn: any) {
 export function easyToRow(accountId: string, c: EasyConnection, externalRef: string) {
   return {
     accountId,
+    provider: "easy",
+    connectionType: "coexistence",
     easyConnectionId: c.id,
     externalRef,
     phone: c.phone,
@@ -150,7 +153,27 @@ export async function recomputeAlerts(conn: Connection) {
 
 export async function syncConnection(conn: Connection) {
   const db = getDb();
-  const fresh = await easy.getConnection(conn.easyConnectionId);
+
+  if (conn.provider === "openbsp") {
+    if (!conn.openbspAddress) {
+      throw Object.assign(new Error("La conexión OpenBSP no tiene dirección guardada"), { status: 409 });
+    }
+    const { openbsp } = await import("./openbsp");
+    const { processOpenBspAddress } = await import("./openbsp-connect");
+    const row = await openbsp.getAddress(conn.openbspAddress, conn.openbspService || "whatsapp");
+    if (!row) {
+      throw Object.assign(new Error("La cuenta ya no existe en OpenBSP"), { status: 404 });
+    }
+    const result = await processOpenBspAddress(row, {});
+    if (result.ignored) {
+      throw Object.assign(new Error("OpenBSP devolvió una cuenta que no corresponde a esta conexión"), {
+        status: 409,
+      });
+    }
+    return result.connection;
+  }
+
+  const fresh = await easy.getConnection(conn.easyConnectionId!);
   const [updated] = await db
     .update(connections)
     .set({
@@ -178,8 +201,9 @@ export async function syncConnection(conn: Connection) {
 }
 
 export async function syncTimeline(conn: Connection) {
+  if (conn.provider === "openbsp") return [];
   const db = getDb();
-  const res = await easy.getConnectionEvents(conn.easyConnectionId, 50);
+  const res = await easy.getConnectionEvents(conn.easyConnectionId!, 50);
   for (const ev of res.data || []) {
     await db
       .insert(connectionEvents)

@@ -1,6 +1,6 @@
 # Coexis Panel — Plan de arquitectura (v1)
 
-Panel multi-tenant de conexiones WhatsApp (Coexistence) construido **sobre la Partner API de EasyCoexistence**.
+Panel multi-tenant de conexiones WhatsApp construido **sobre la Partner API de EasyCoexistence** (Coexistence) y, como proveedor adicional, **OpenBSP** (WhatsApp dedicado y coexistencia).
 Modelo "control plane message-blind": gestionamos conexiones, salud, plantillas y credenciales, pero **nunca**
 el contenido de los mensajes. Los mensajes van Meta -> panel del cliente.
 
@@ -20,7 +20,7 @@ el contenido de los mensajes. Los mensajes van Meta -> panel del cliente.
 - Inbox / CRM / ver texto de mensajes.
 - Enviar mensajes (eso lo hace el panel del cliente).
 - Analytics de mensajes (recibidos/entregados/leídos/costo por plantilla).
-- Números "dedicados / solo API" (Easy solo hace Coexistence).
+- Números "dedicados / solo API" por Easy (solo Coexistence); los dedicados y la coexistencia por WhatsApp se cubren con el proveedor OpenBSP.
 - White-label del popup de Meta (siempre dice EasyCoexistence).
 
 ---
@@ -34,7 +34,7 @@ el contenido de los mensajes. Los mensajes van Meta -> panel del cliente.
 3. **No hay `whsec_`** para webhooks directos. Solo aplica a `managed` forwarding, relay de canales y eventos.
 4. **Sin analítica por plantilla** en v1 (no fiable en Easy/Meta). Solo estado y calidad de la plantilla.
 5. **Sin "App ID"** en la conexión: el token pertenece a la app de Easy. Son 4 datos: Phone ID, WABA ID, número, Token.
-6. **Sin "tipo dedicado"**: `connection_type` queda fijo en `coexistence`.
+6. **Tipo de conexión**: `coexistence` para Easy; en OpenBSP `existing_phone_number` = `coexistence` y `new_phone_number`/`only_waba` = `dedicated`.
 7. **Contador de 14 días aproximado**: no existe "última apertura de la app"; se estima con `connected_at`
    y el evento `connection.disconnected` / `PRIMARY_INACTIVITY`.
 8. **Tiers reales**: `TIER_1K`, `TIER_10K`, `TIER_100K`, `TIER_UNLIMITED`.
@@ -99,6 +99,8 @@ coexis-panel/
    - crea fila en `connections` con el webhook y token cifrado
 7. Panel muestra la radiografía.
 
+> **OpenBSP (proveedor adicional):** el flujo directo/onboarding crea un token de onboarding en OpenBSP (`provider: "openbsp"`) y devuelve la URL `https://web.openbsp.dev/onboard/<service>/<id>`. El frontend abre esa URL en una ventana emergente y sondea `finalize` hasta que el webhook `organizations_addresses` (firmado con Standard Webhooks) o el polling REST crea la conexión. Solo se habilita `service = whatsapp` por ahora.
+
 > Si el cliente conecta sin `webhook_url`, se puede aplicar luego, pero se pierde el import de historial
 > (Meta solo lo hace 1 vez dentro de 24h). Por eso el onboarding lo exige antes de abrir Meta.
 
@@ -142,6 +144,15 @@ coexis-panel/
 # Easy
 EASYCOEXISTENCE_API_KEY=ec_live_...
 EASY_BASE_URL=https://easycoexistence.com/api/v1
+
+# OpenBSP (opcional; WhatsApp dedicado y coexistencia)
+OPENBSP_BASE_URL=https://nheelwshzbgenpavwhcy.supabase.co
+OPENBSP_PUBLISHABLE_KEY=
+OPENBSP_API_KEY=
+OPENBSP_ORG_ID=
+OPENBSP_WEBHOOK_SECRET=
+OPENBSP_DASHBOARD_URL=https://web.openbsp.dev
+META_GRAPH_BASE_URL=https://graph.facebook.com/v21.0
 
 # App
 APP_URL=https://<dominio>

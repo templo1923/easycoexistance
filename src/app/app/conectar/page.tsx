@@ -7,9 +7,11 @@ export default function Conectar() {
   const router = useRouter();
   const [webhookUrl, setWebhookUrl] = useState("");
   const [verifyToken, setVerifyToken] = useState("");
+  const [provider, setProvider] = useState<"easy" | "openbsp">("easy");
   const [showNotice, setShowNotice] = useState(false);
   const [loading, setLoading] = useState(false);
   const [waitingPopup, setWaitingPopup] = useState(false);
+  const [openbspSession, setOpenbspSession] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const popupRef = useRef<Window | null>(null);
@@ -65,7 +67,7 @@ export default function Conectar() {
   }, [router]);
 
   useEffect(() => {
-    if (!waitingPopup) return;
+    if (!waitingPopup || openbspSession) return;
 
     const interval = setInterval(() => {
       if (popupRef.current && popupRef.current.closed) {
@@ -78,7 +80,64 @@ export default function Conectar() {
     }, 500);
 
     return () => clearInterval(interval);
-  }, [waitingPopup, router]);
+  }, [waitingPopup, openbspSession, router]);
+
+  useEffect(() => {
+    if (!waitingPopup || !openbspSession) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const finish = (fn: () => void) => {
+      if (stopped) return;
+      stopped = true;
+      if (timer) clearInterval(timer);
+      if (popupRef.current && !popupRef.current.closed) popupRef.current.close();
+      popupRef.current = null;
+      setWaitingPopup(false);
+      setLoading(false);
+      setOpenbspSession(null);
+      fn();
+    };
+
+    async function poll() {
+      if (stopped) return;
+      const closed = !popupRef.current || popupRef.current.closed;
+      try {
+        const res = await fetch(
+          `/api/connect/finalize?session=${encodeURIComponent(openbspSession!)}&provider=openbsp`,
+          { cache: "no-store" }
+        );
+        const data = await res.json();
+        if (stopped) return;
+        if (!res.ok) {
+          if (closed) finish(() => setError(data.error || "No se pudo consultar el estado de la conexión."));
+          return;
+        }
+        if (data.connectionId) {
+          const connectionId = data.connectionId;
+          finish(() => router.push(`/app/conexiones/${connectionId}`));
+          return;
+        }
+        if (data.expired) {
+          finish(() => setError("La sesión expiró. Vuelve a intentar."));
+          return;
+        }
+        if (closed) {
+          finish(() => setError("Se cerró la ventana antes de completar la conexión. Puedes intentarlo de nuevo."));
+        }
+      } catch {
+        if (closed) finish(() => setError("No se pudo consultar el estado de la conexión."));
+      }
+    }
+
+    const initial = setTimeout(poll, 1500);
+    timer = setInterval(poll, 2000);
+    return () => {
+      stopped = true;
+      clearTimeout(initial);
+      if (timer) clearInterval(timer);
+    };
+  }, [waitingPopup, openbspSession, router]);
 
   function openCompactPopup() {
     const width = 480;
@@ -145,19 +204,39 @@ export default function Conectar() {
       const res = await fetch("/api/connect/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, provider }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo crear la sesión");
 
-      sessionStorage.setItem(`ec_verify:${data.externalRef}`, payload.webhook_verify_token);
-      sessionStorage.setItem(`ec_webhook:${data.externalRef}`, payload.webhook_url);
+      const savePending = (store: Storage) => {
+        store.setItem(`ec_verify:${data.sessionId}`, payload.webhook_verify_token);
+        store.setItem(`ec_webhook:${data.sessionId}`, payload.webhook_url);
+        if (data.externalRef) {
+          store.setItem(`ec_verify:${data.externalRef}`, payload.webhook_verify_token);
+          store.setItem(`ec_webhook:${data.externalRef}`, payload.webhook_url);
+        }
+      };
+      savePending(sessionStorage);
 
       if (popup) {
+        try {
+          savePending(popup.sessionStorage);
+        } catch {
+          // si el navegador no permite escribir en la ventana emergente, el finalize usa lo guardado en servidor
+        }
+        if (data.provider === "openbsp") {
+          setOpenbspSession(data.sessionId);
+        }
         popup.location.href = data.url;
         popup.focus();
         setShowNotice(false);
         setWaitingPopup(true);
+      } else if (data.provider === "openbsp") {
+        setError("Permite las ventanas emergentes del navegador para conectar con OpenBSP.");
+        popupRef.current = null;
+        setLoading(false);
+        setWaitingPopup(false);
       } else {
         window.location.href = data.url;
       }
@@ -184,6 +263,27 @@ export default function Conectar() {
           <p className="mt-1 text-xs leading-relaxed">
             Configurarlo ahora también permite que Meta importe el historial. Si lo dejas para
             después, los mensajes nuevos sí llegarán, pero el historial no.
+          </p>
+        </div>
+
+        <div>
+          <label className="label" htmlFor="provider">
+            Proveedor
+          </label>
+          <select
+            id="provider"
+            className="input"
+            value={provider}
+            onChange={(e) => setProvider(e.target.value as "easy" | "openbsp")}
+            disabled={loading}
+          >
+            <option value="easy">EasyCoexistence (WhatsApp Coexistence)</option>
+            <option value="openbsp">OpenBSP (WhatsApp dedicado y coexistencia)</option>
+          </select>
+          <p className="mt-1 text-xs text-muted">
+            {provider === "easy"
+              ? "Registro oficial de Meta con WhatsApp Coexistence a través de EasyCoexistence."
+              : "Registro con OpenBSP para WhatsApp dedicado o coexistencia. El webhook se aplica con el token de onboarding."}
           </p>
         </div>
 
@@ -231,9 +331,9 @@ export default function Conectar() {
           <div className="rounded-xl border border-border bg-surface-2/80 p-4 space-y-3">
             <p className="text-sm font-medium">Antes de abrir la ventana de conexión</p>
             <p className="text-xs leading-relaxed text-muted">
-              Se abrirá una ventana emergente para el registro oficial de Meta a través del
-              conector técnico. Completa los pasos ahí y, al cerrar o terminar, volverás a la
-              pantalla inicial.
+              {provider === "easy"
+                ? "Se abrirá una ventana emergente para el registro oficial de Meta a través del conector técnico. Completa los pasos ahí y, al cerrar o terminar, volverás a la pantalla inicial."
+                : "Se abrirá una ventana emergente de OpenBSP para completar el registro. Mantenla abierta hasta terminar: esta pantalla detectará la conexión automáticamente."}
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -268,8 +368,9 @@ export default function Conectar() {
 
         {waitingPopup && (
           <p className="text-xs text-muted">
-            Ventana de conexión abierta. Si cancelas o cierras la ventana, regresarás a la
-            pantalla inicial.
+            {openbspSession
+              ? "Ventana de OpenBSP abierta. Cuando completes el registro, esta pantalla te llevará a la conexión."
+              : "Ventana de conexión abierta. Si cancelas o cierras la ventana, regresarás a la pantalla inicial."}
           </p>
         )}
       </form>

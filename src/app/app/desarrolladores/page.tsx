@@ -36,6 +36,7 @@ type LinkRow = {
   tenantId: string;
   tenantName: string;
   tenantRef: string;
+  provider?: string;
   label: string | null;
   webhookUrl: string | null;
   expiresAt: string;
@@ -81,6 +82,7 @@ export default function Desarrolladores() {
   const [tenantRef, setTenantRef] = useState("");
   const [linkTenant, setLinkTenant] = useState("");
   const [linkLabel, setLinkLabel] = useState("");
+  const [linkProvider, setLinkProvider] = useState<"easy" | "openbsp">("easy");
   const [linkWebhook, setLinkWebhook] = useState("");
   const [linkVerify, setLinkVerify] = useState("");
   const [linkDays, setLinkDays] = useState("7");
@@ -153,6 +155,7 @@ export default function Desarrolladores() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tenantId: linkTenant,
+          provider: linkProvider,
           label: linkLabel,
           webhookUrl: linkWebhook,
           webhookVerifyToken: linkVerify,
@@ -280,6 +283,15 @@ export default function Desarrolladores() {
                                 <p className="text-sm font-medium">{l.tenantName}</p>
                                 <span
                                   className={`badge ${
+                                    l.provider === "openbsp"
+                                      ? "border-violet-200 bg-violet-50 text-violet-700"
+                                      : "border-sky-200 bg-sky-50 text-sky-700"
+                                  }`}
+                                >
+                                  {l.provider === "openbsp" ? "OpenBSP" : "Easy"}
+                                </span>
+                                <span
+                                  className={`badge ${
                                     l.usedAt
                                       ? "border-border bg-surface-2 text-muted"
                                       : expired
@@ -336,6 +348,18 @@ export default function Desarrolladores() {
                   {tenants.length === 0 && (
                     <p className="mt-1 text-xs text-muted">Primero crea un cliente en la pestaña Clientes.</p>
                   )}
+                </div>
+                <div>
+                  <label className="label" htmlFor="link-provider">Proveedor</label>
+                  <select
+                    id="link-provider"
+                    className="input"
+                    value={linkProvider}
+                    onChange={(e) => setLinkProvider(e.target.value as "easy" | "openbsp")}
+                  >
+                    <option value="easy">EasyCoexistence (Coexistence)</option>
+                    <option value="openbsp">OpenBSP (WhatsApp dedicado y coexistencia)</option>
+                  </select>
                 </div>
                 <div>
                   <label className="label" htmlFor="link-label">Etiqueta interna</label>

@@ -2,6 +2,7 @@ import { requireConnection } from "@/lib/auth";
 import { fail, handleError, ok } from "@/lib/api";
 import { easy } from "@/lib/easy";
 import { decrypt } from "@/lib/crypto";
+import { startOpenBspConnect } from "@/lib/openbsp-connect";
 import { withWebhookSecret } from "@/lib/webhook";
 
 export const runtime = "nodejs";
@@ -15,6 +16,24 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     const verifyToken = conn.webhookVerifyTokenEnc ? decrypt(conn.webhookVerifyTokenEnc) : undefined;
     const secret = conn.webhookSecretEnc ? decrypt(conn.webhookSecretEnc) : null;
     const webhookUrl = conn.webhookUrl ? withWebhookSecret(conn.webhookUrl, secret) : undefined;
+
+    if (conn.provider === "openbsp") {
+      if (!webhookUrl || !verifyToken) {
+        return fail("Falta webhook o verify_token guardado para reconectar", 409);
+      }
+      const { session, url } = await startOpenBspConnect({
+        accountId: conn.accountId,
+        tenantId: conn.tenantId,
+        connectionId: conn.id,
+        externalRef: conn.externalRef,
+        service: conn.openbspService || "whatsapp",
+        name: conn.displayName || conn.phone || "Coexis",
+        webhookUrl,
+        verifyToken,
+      });
+      return ok({ url, sessionId: session.id, externalRef: conn.externalRef, provider: "openbsp" });
+    }
+
     if (webhookUrl && !verifyToken) return fail("Falta verify_token guardado para reconectar", 409);
 
     const origin = process.env.APP_URL || new URL(_req.url).origin;
@@ -26,7 +45,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
       channel: "whatsapp",
     });
 
-    return ok({ url: session.url, sessionId: session.id, externalRef: conn.externalRef });
+    return ok({ url: session.url, sessionId: session.id, externalRef: conn.externalRef, provider: "easy" });
   } catch (e) {
     return handleError(e);
   }

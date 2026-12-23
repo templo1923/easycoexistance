@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { conn } = await requireConnection(id);
+    const { conn } = await requireConnection(id, { allowTenant: false });
     if (!conn.webhookUrl) return fail("Esta conexión no tiene webhook_url", 409);
 
     const secret = conn.webhookSecretEnc ? decrypt(conn.webhookSecretEnc) : null;

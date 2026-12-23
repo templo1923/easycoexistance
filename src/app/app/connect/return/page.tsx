@@ -50,17 +50,14 @@ function ReturnInner() {
       return;
     }
 
-    const verify = sessionStorage.getItem(`ec_verify:${external_ref}`) || "";
-    const webhookUrl = sessionStorage.getItem(`ec_webhook:${external_ref}`) || "";
-
-    if (!verify) {
-      const msg =
-        "No encontramos el verify token. Vuelve a iniciar la conexión desde el mismo navegador.";
-      setState("error");
-      setMessage(msg);
-      notifyOpenerAndClose({ status: "error", message: msg, externalRef: external_ref });
-      return;
-    }
+    const verify =
+      sessionStorage.getItem(`ec_verify:${session}`) ||
+      sessionStorage.getItem(`ec_verify:${external_ref}`) ||
+      "";
+    const webhookUrl =
+      sessionStorage.getItem(`ec_webhook:${session}`) ||
+      sessionStorage.getItem(`ec_webhook:${external_ref}`) ||
+      "";
 
     fetch("/api/connect/finalize", {
       method: "POST",

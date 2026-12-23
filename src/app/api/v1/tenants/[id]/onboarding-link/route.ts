@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { onboardingLinks } from "@/lib/db/schema";
 import {
   createOnboardingLink,
+  normalizeProvider,
   onboardingUrl,
   requireApiKey,
   requireScope,
@@ -21,6 +22,7 @@ function publicLink(link: typeof onboardingLinks.$inferSelect, base: string) {
   return {
     id: link.id,
     tenantId: link.tenantId,
+    provider: link.provider || "easy",
     label: link.label,
     webhookUrl: link.webhookUrl,
     expiresAt: link.expiresAt,
@@ -73,9 +75,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return fail(`webhook_verify_token debe tener al menos ${MIN_VERIFY_TOKEN_LENGTH} caracteres`);
     }
 
+    const provider = normalizeProvider(body.provider);
+    if (!provider) return fail("provider debe ser easy u openbsp");
+
     const created = await createOnboardingLink({
       accountId: account.id,
       tenantId: tenant.id,
+      provider,
       label: body.label ? String(body.label) : null,
       webhookUrl: webhookUrl || null,
       verifyToken: verifyToken || null,

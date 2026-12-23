@@ -15,6 +15,7 @@ import {
 
 type Conn = {
   id: string;
+  provider?: string;
   phone: string | null;
   displayName: string | null;
   status: string | null;
@@ -206,8 +207,19 @@ export default function Conexiones() {
                   className="grid gap-3 px-5 py-4 transition-colors hover:bg-surface-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center lg:gap-4"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-medium">
-                      {c.displayName || "Sin nombre"}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium">
+                        {c.displayName || "Sin nombre"}
+                      </span>
+                      <span
+                        className={`badge ${
+                          c.provider === "openbsp"
+                            ? "border-violet-200 bg-violet-50 text-violet-700"
+                            : "border-sky-200 bg-sky-50 text-sky-700"
+                        }`}
+                      >
+                        {c.provider === "openbsp" ? "OpenBSP" : "Easy"}
+                      </span>
                     </div>
                     <div className="truncate text-xs text-muted">{c.phone || "—"}</div>
                     {all && (

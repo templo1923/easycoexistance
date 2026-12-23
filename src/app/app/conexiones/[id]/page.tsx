@@ -21,7 +21,11 @@ import type { CompareRow, CompareStatus } from "@/lib/compare";
 type Conn = {
   id: string;
   externalRef: string;
-  easyConnectionId: string;
+  provider?: string;
+  connectionType?: string;
+  easyConnectionId: string | null;
+  openbspAddress?: string | null;
+  openbspService?: string | null;
   phone: string | null;
   displayName: string | null;
   wabaId: string | null;
@@ -106,7 +110,11 @@ export default function Detalle() {
     try {
       await getJson(`/api/connections/${id}/sync`, { method: "POST" });
       await load();
-      setNotice("Datos sincronizados con Meta y EasyCoexistence.");
+      setNotice(
+        conn?.provider === "openbsp"
+          ? "Datos sincronizados con OpenBSP y Meta."
+          : "Datos sincronizados con Meta y EasyCoexistence."
+      );
     } catch (e) {
       setNotice((e as Error).message);
     } finally {
@@ -119,7 +127,44 @@ export default function Detalle() {
     setNotice("");
     try {
       const j = await getJson(`/api/connections/${id}/reconnect`, { method: "POST" });
-      window.location.href = j.url;
+      if (j.provider !== "openbsp") {
+        window.location.href = j.url;
+        return;
+      }
+      const width = 480;
+      const height = 660;
+      const left = Math.max(0, Math.round(window.screen.width / 2 - width / 2));
+      const top = Math.max(0, Math.round(window.screen.height / 2 - height / 2));
+      const popup = window.open(
+        j.url,
+        "OpenBSPReconnect",
+        `width=${width},height=${height},top=${top},left=${left},toolbar=no,menubar=no,scrollbars=yes,resizable=no,location=no,status=no`
+      );
+      if (!popup) throw new Error("Permite las ventanas emergentes del navegador para reconectar con OpenBSP.");
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const statusRes = await fetch(
+          `/api/connect/finalize?session=${encodeURIComponent(j.sessionId)}&provider=openbsp`,
+          { cache: "no-store" }
+        );
+        const status = await statusRes.json().catch(() => ({}));
+        if (status.connectionId) {
+          if (!popup.closed) popup.close();
+          await load();
+          setNotice("Conexión actualizada con OpenBSP.");
+          setBusy(null);
+          return;
+        }
+        if (status.expired || statusRes.status === 404) {
+          if (!popup.closed) popup.close();
+          throw new Error("La sesión expiró. Vuelve a intentar.");
+        }
+        if (popup.closed) {
+          throw new Error("Se cerró la ventana antes de completar la reconexión.");
+        }
+      }
+      if (!popup.closed) popup.close();
+      throw new Error("Tiempo de espera agotado.");
     } catch (e) {
       setNotice((e as Error).message);
       setBusy(null);
@@ -127,9 +172,12 @@ export default function Detalle() {
   }
 
   async function removeConnection() {
+    const isOpenBsp = conn?.provider === "openbsp";
     if (
       !window.confirm(
-        "¿Eliminar este número del panel? También se intentará eliminar en EasyCoexistence. Meta no se modifica. Esta acción no se puede deshacer."
+        isOpenBsp
+          ? "¿Eliminar esta conexión del panel? La cuenta en OpenBSP no se modifica. Esta acción no se puede deshacer."
+          : "¿Eliminar este número del panel? También se intentará eliminar en EasyCoexistence. Meta no se modifica. Esta acción no se puede deshacer."
       )
     )
       return;
@@ -157,6 +205,15 @@ export default function Detalle() {
           <p className="mt-1 text-sm text-muted">{conn.phone || "—"} · {conn.externalRef}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <span
+            className={`badge ${
+              conn.provider === "openbsp"
+                ? "border-violet-200 bg-violet-50 text-violet-700"
+                : "border-sky-200 bg-sky-50 text-sky-700"
+            }`}
+          >
+            {conn.provider === "openbsp" ? "OpenBSP" : "EasyCoexistence"}
+          </span>
           <span className={`badge ${statusColor(conn.status)}`}>{statusLabel(conn.status)}</span>
           <span className={`badge ${qualityColor(conn.qualityRating)}`}>Calidad: {qualityLabel(conn.qualityRating)}</span>
           {!conn.tokenReady && <span className="badge border-amber-200 bg-amber-50 text-amber-700">Sin token</span>}
@@ -207,8 +264,8 @@ export default function Detalle() {
         {tab === "Resumen" && <Resumen conn={conn} />}
         {tab === "Salud" && <Salud conn={conn} />}
         {tab === "Validación" && <Validacion conn={conn} />}
-        {tab === "Plantillas" && <PlantillasTab id={conn.id} />}
-        {tab === "Webhook" && <Webhook conn={conn} onChange={load} />}
+        {tab === "Plantillas" && <PlantillasTab id={conn.id} readOnly={conn.access === "tenant"} />}
+        {tab === "Webhook" && <Webhook conn={conn} onChange={load} readOnly={conn.access === "tenant"} />}
         {tab === "Historial" && <Historial id={conn.id} />}
       </div>
     </div>
@@ -245,7 +302,15 @@ function Resumen({ conn }: { conn: Conn }) {
           <Row label="Nombre" value={conn.displayName} />
           <Row label="WABA ID" value={conn.wabaId} />
           <Row label="Phone Number ID" value={conn.phoneNumberId} />
-          <Row label="Connection ID" value={conn.easyConnectionId} />
+          {conn.provider === "openbsp" ? (
+            <>
+              <Row label="OpenBSP address" value={conn.openbspAddress} />
+              <Row label="OpenBSP service" value={conn.openbspService} />
+              <Row label="Tipo" value={conn.connectionType} />
+            </>
+          ) : (
+            <Row label="Connection ID" value={conn.easyConnectionId} />
+          )}
           <Row label="External ref" value={conn.externalRef} />
         </div>
       </div>
@@ -259,7 +324,7 @@ function Resumen({ conn }: { conn: Conn }) {
           <Row label="Envío" value={sendingLabel(conn.sendingHealth)} />
           <Row label="Código de bloqueo" value={blockCodeLabel(conn.sendingBlockCode)} />
           <Row label="Token listo" value={conn.tokenReady ? "Sí" : "No"} />
-          <Row label="Inbound" value={conn.inboundMode} />
+          {conn.provider !== "openbsp" && <Row label="Inbound" value={conn.inboundMode} />}
           <Row label="Conectado" value={formatDate(conn.connectedAt)} />
           <Row label="Última sync" value={formatDate(conn.lastSyncedAt)} />
         </div>
@@ -424,6 +489,9 @@ function Validacion({ conn }: { conn: Conn }) {
     return acc;
   }, {});
   const errors = Object.entries(data?.errors || {});
+  const isOpenBsp = conn.provider === "openbsp";
+  const providerLabel = isOpenBsp ? "OpenBSP" : "EasyCoexistence";
+  const providerShort = isOpenBsp ? "OpenBSP" : "Easy";
 
   return (
     <div className="space-y-4">
@@ -432,10 +500,10 @@ function Validacion({ conn }: { conn: Conn }) {
           <div>
             <h2 className="flex items-center gap-2 font-semibold">
               <ArrowLeftRight className="size-4 text-accent" />
-              Validación Easy vs Meta
+              Validación {providerShort} vs Meta
             </h2>
             <p className="mt-1 text-sm text-muted">
-              Consulta real a EasyCoexistence y a Meta con el token del número. No muestra tokens.
+              Consulta real a {providerLabel} y a Meta con el token del número. No muestra tokens.
             </p>
             {data && (
               <p className="mt-1 text-xs text-muted">Última consulta: {formatDate(data.fetchedAt)}</p>
@@ -461,7 +529,7 @@ function Validacion({ conn }: { conn: Conn }) {
               Difieren {summary.diff || 0}
             </span>
             <span className="badge border-sky-200 bg-sky-50 text-sky-700">
-              Solo Easy {summary.easy_only || 0}
+              Solo {providerShort} {summary.easy_only || 0}
             </span>
             <span className="badge border-violet-200 bg-violet-50 text-violet-700">
               Solo Meta {summary.meta_only || 0}
@@ -499,7 +567,7 @@ function Validacion({ conn }: { conn: Conn }) {
             <thead>
               <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted">
                 <th className="px-4 py-3 font-semibold">Campo</th>
-                <th className="px-4 py-3 font-semibold">EasyCoexistence</th>
+                <th className="px-4 py-3 font-semibold">{providerLabel}</th>
                 <th className="px-4 py-3 font-semibold">Meta Graph API</th>
                 <th className="px-4 py-3 text-right font-semibold">Comparación</th>
               </tr>
@@ -542,7 +610,7 @@ function Validacion({ conn }: { conn: Conn }) {
   );
 }
 
-function PlantillasTab({ id }: { id: string }) {
+function PlantillasTab({ id, readOnly }: { id: string; readOnly: boolean }) {
   const [rows, setRows] = useState<any[]>([]);
   const [msg, setMsg] = useState("Cargando…");
   const [busy, setBusy] = useState<string | null>(null);
@@ -635,13 +703,15 @@ function PlantillasTab({ id }: { id: string }) {
             <div className="flex items-center gap-2">
               <span className={`badge ${templateStatusColor(t.status)}`}>{templateStatusLabel(t.status)}</span>
               {t.qualityScore && <span className={`badge ${qualityColor(t.qualityScore)}`}>{t.qualityScore}</span>}
-              <button
-                onClick={() => remove(t)}
-                disabled={busy === t.id}
-                className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50"
-              >
-                {busy === t.id ? "Eliminando…" : "Eliminar"}
-              </button>
+              {!readOnly && (
+                <button
+                  onClick={() => remove(t)}
+                  disabled={busy === t.id}
+                  className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50"
+                >
+                  {busy === t.id ? "Eliminando…" : "Eliminar"}
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -651,7 +721,15 @@ function PlantillasTab({ id }: { id: string }) {
   );
 }
 
-function Webhook({ conn, onChange }: { conn: Conn; onChange: () => void }) {
+function Webhook({
+  conn,
+  onChange,
+  readOnly,
+}: {
+  conn: Conn;
+  onChange: () => void;
+  readOnly: boolean;
+}) {
   const [url, setUrl] = useState(conn.webhookUrl || "");
   const [token, setToken] = useState("");
   const [msg, setMsg] = useState("");
@@ -666,6 +744,7 @@ function Webhook({ conn, onChange }: { conn: Conn; onChange: () => void }) {
   const [inboundSecret, setInboundSecret] = useState("");
 
   useEffect(() => {
+    if (conn.provider === "openbsp") return;
     getJson(`/api/connections/${conn.id}/inbound`)
       .then((j) => {
         setInboundMode(j.mode || "direct");
@@ -673,7 +752,7 @@ function Webhook({ conn, onChange }: { conn: Conn; onChange: () => void }) {
         setHasInboundSecret(!!j.hasSecret);
       })
       .catch(() => {});
-  }, [conn.id]);
+  }, [conn.id, conn.provider]);
 
   async function post(body: Record<string, unknown>) {
     const j = await getJson(`/api/connections/${conn.id}/webhook`, {
@@ -785,6 +864,32 @@ function Webhook({ conn, onChange }: { conn: Conn; onChange: () => void }) {
     } finally {
       setBusy(null);
     }
+  }
+
+  if (readOnly || conn.provider === "openbsp") {
+    return (
+      <div className="card p-5">
+        <h2 className="font-semibold">Webhook</h2>
+        <p className="mt-1 text-xs text-muted">
+          {conn.provider === "openbsp"
+            ? "OpenBSP configuró el webhook al conectar con el token de onboarding. Para cambiarlo, usa Reconectar."
+            : "Modo lectura: solo el cliente dueño de la conexión puede cambiar el webhook o el modo de entrada."}
+        </p>
+        <div className="mt-2">
+          <Row label="Webhook" value={conn.webhookUrl || "sin definir"} />
+          <Row label="Secreto cx_secret" value={hasSecret ? "configurado" : "sin configurar"} />
+          {conn.provider !== "openbsp" && <Row label="Inbound" value={inboundMode} />}
+        </div>
+        {conn.provider === "openbsp" && !readOnly && (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button onClick={test} disabled={!!busy || !conn.webhookUrl} className="btn-ghost">
+              {busy === "test" ? "Probando…" : "Probar webhook"}
+            </button>
+            {msg && <span className="text-sm text-muted">{msg}</span>}
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (

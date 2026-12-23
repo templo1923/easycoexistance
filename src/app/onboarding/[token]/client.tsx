@@ -19,6 +19,7 @@ type WebhookCopy = {
 
 export function OnboardingConnect({
   token,
+  provider,
   color,
   cta,
   loadingLabel,
@@ -28,6 +29,7 @@ export function OnboardingConnect({
   copy,
 }: {
   token: string;
+  provider?: "easy" | "openbsp";
   color: string;
   cta: string;
   loadingLabel: string;
@@ -43,6 +45,7 @@ export function OnboardingConnect({
   const [showNotice, setShowNotice] = useState(false);
   const [loading, setLoading] = useState(false);
   const [waitingPopup, setWaitingPopup] = useState(false);
+  const [openbspSession, setOpenbspSession] = useState<string | null>(null);
   const [error, setError] = useState("");
   const hasPrefill = Boolean(defaultWebhookUrl || defaultVerifyToken);
 
@@ -131,7 +134,7 @@ export function OnboardingConnect({
   }, [router]);
 
   useEffect(() => {
-    if (!waitingPopup) return;
+    if (!waitingPopup || openbspSession) return;
 
     const interval = setInterval(() => {
       if (popupRef.current && popupRef.current.closed) {
@@ -145,7 +148,66 @@ export function OnboardingConnect({
     }, 500);
 
     return () => clearInterval(interval);
-  }, [waitingPopup]);
+  }, [waitingPopup, openbspSession]);
+
+  useEffect(() => {
+    if (!waitingPopup || !openbspSession) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const finish = (fn: () => void) => {
+      if (stopped) return;
+      stopped = true;
+      if (timer) clearInterval(timer);
+      if (popupRef.current && !popupRef.current.closed) popupRef.current.close();
+      popupRef.current = null;
+      setWaitingPopup(false);
+      setLoading(false);
+      setShowNotice(false);
+      setOpenbspSession(null);
+      window.focus();
+      fn();
+    };
+
+    async function poll() {
+      if (stopped) return;
+      const closed = !popupRef.current || popupRef.current.closed;
+      try {
+        const res = await fetch(
+          `/api/onboarding/${token}/finalize?session=${encodeURIComponent(openbspSession!)}`,
+          { cache: "no-store" }
+        );
+        const data = await res.json();
+        if (stopped) return;
+        if (!res.ok) {
+          if (closed) finish(() => setError(data.error || "No se pudo consultar el estado de la conexión."));
+          return;
+        }
+        if (data.connectionId) {
+          const connectionId = data.connectionId;
+          finish(() => router.push(`/app/conexiones/${connectionId}`));
+          return;
+        }
+        if (data.expired) {
+          finish(() => setError("La sesión expiró. Puedes intentarlo de nuevo."));
+          return;
+        }
+        if (closed) {
+          finish(() => setError("Se cerró la ventana antes de completar la conexión. Puedes intentarlo de nuevo."));
+        }
+      } catch {
+        if (closed) finish(() => setError("No se pudo consultar el estado de la conexión."));
+      }
+    }
+
+    const initial = setTimeout(poll, 1500);
+    timer = setInterval(poll, 2000);
+    return () => {
+      stopped = true;
+      clearTimeout(initial);
+      if (timer) clearInterval(timer);
+    };
+  }, [waitingPopup, openbspSession, router, token]);
 
   function openCompactPopup() {
     const width = 480;
@@ -223,10 +285,18 @@ export function OnboardingConnect({
       }
 
       if (popup) {
+        if (data.provider === "openbsp") {
+          setOpenbspSession(data.sessionId);
+        }
         popup.location.href = data.url;
         popup.focus();
         setShowNotice(false);
         setWaitingPopup(true);
+      } else if (data.provider === "openbsp" || provider === "openbsp") {
+        setError("Permite las ventanas emergentes del navegador para conectar con OpenBSP.");
+        popupRef.current = null;
+        setLoading(false);
+        setWaitingPopup(false);
       } else {
         window.location.href = data.url;
       }
@@ -288,8 +358,9 @@ export function OnboardingConnect({
         <div className="rounded-xl border border-border bg-surface-2/80 p-3 space-y-2">
           <p className="text-xs font-medium">Antes de abrir la ventana de conexión</p>
           <p className="text-xs leading-relaxed text-muted">
-            Se abrirá una ventana emergente para completar el registro. Al cerrar o terminar,
-            volverás a esta pantalla.
+            {provider === "openbsp"
+              ? "Se abrirá una ventana emergente de OpenBSP. Mantenla abierta hasta terminar: esta pantalla detectará la conexión automáticamente."
+              : "Se abrirá una ventana emergente para completar el registro. Al cerrar o terminar, volverás a esta pantalla."}
           </p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -326,7 +397,9 @@ export function OnboardingConnect({
 
       {waitingPopup && (
         <p className="text-xs text-muted">
-          Ventana de conexión abierta. Si cancelas o cierras la ventana, volverás aquí.
+          {openbspSession
+            ? "Ventana de OpenBSP abierta. Cuando completes el registro, esta pantalla te llevará a la conexión."
+            : "Ventana de conexión abierta. Si cancelas o cierras la ventana, volverás aquí."}
         </p>
       )}
 

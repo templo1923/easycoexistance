@@ -42,10 +42,22 @@ export async function POST(req: Request) {
   const deliveryId: string = body.id || req.headers.get("x-ec-delivery") || crypto.randomUUID();
   const event: string = body.event || req.headers.get("x-ec-event") || "unknown";
 
-  await db
+  const [inserted] = await db
     .insert(eventsInbox)
     .values({ id: deliveryId, event, connectionId: body.connection?.id ?? null, payload: body })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ id: eventsInbox.id });
+  if (!inserted) {
+    // Solo saltamos si ya se procesó; si quedó a medias, dejamos que el reintento lo complete.
+    const [existing] = await db
+      .select({ processedAt: eventsInbox.processedAt })
+      .from(eventsInbox)
+      .where(eq(eventsInbox.id, deliveryId))
+      .limit(1);
+    if (existing?.processedAt) {
+      return Response.json({ received: true, duplicate: true });
+    }
+  }
 
   const easyConnectionId: string | undefined = body.connection?.id;
   if (easyConnectionId) {

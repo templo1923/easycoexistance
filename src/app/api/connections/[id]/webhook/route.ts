@@ -34,11 +34,17 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { conn } = await requireConnection(id);
+    const { conn } = await requireConnection(id, { allowTenant: false });
+    if (conn.provider === "openbsp") {
+      return fail(
+        "El webhook de OpenBSP se configuró al conectar con el token de onboarding. Para cambiarlo, reconecta la conexión.",
+        409
+      );
+    }
     const body = await req.json().catch(() => ({}));
 
     if (body.clear === true) {
-      await easy.setWebhook(conn.easyConnectionId, null);
+      await easy.setWebhook(conn.easyConnectionId!, null);
       const [saved] = await getDb()
         .update(connections)
         .set({ webhookUrl: null, webhookSecretEnc: null, updatedAt: new Date() })
@@ -76,7 +82,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return fail(`La URL con secreto supera ${MAX_WEBHOOK_URL_LENGTH} caracteres`);
     }
 
-    const result = await easy.setWebhook(conn.easyConnectionId, fullUrl, verifyToken);
+    const result = await easy.setWebhook(conn.easyConnectionId!, fullUrl, verifyToken);
     const cleanUrl = stripWebhookSecret(result.webhook_url || fullUrl);
 
     const [saved] = await getDb()
