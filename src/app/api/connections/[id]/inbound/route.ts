@@ -15,7 +15,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const { id } = await params;
     const { conn } = await requireConnection(id);
     if (conn.provider === "openbsp") {
-      return fail("El modo inbound es solo para conexiones de EasyCoexistence", 409);
+      return fail("Esta conexión no admite cambiar el modo de recepción.", 409);
     }
     const inbound = await easy.getInbound(conn.easyConnectionId!);
     return ok({ ...inbound, hasSecret: !!conn.inboundForwardSecretEnc });
@@ -29,7 +29,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const { id } = await params;
     const { conn } = await requireConnection(id, { allowTenant: false });
     if (conn.provider === "openbsp") {
-      return fail("El modo inbound es solo para conexiones de EasyCoexistence", 409);
+      return fail("Esta conexión no admite cambiar el modo de recepción.", 409);
     }
     const body = await req.json().catch(() => ({}));
     const mode = body.mode === "managed" ? "managed" : body.mode === "direct" ? "direct" : null;

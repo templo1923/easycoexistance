@@ -16,8 +16,10 @@ export async function metaGet<T>(
 ): Promise<T> {
   const url = new URL(`${base.replace(/\/$/, "")}${path}`);
   for (const [k, v] of Object.entries(params || {})) url.searchParams.set(k, v);
-  url.searchParams.set("access_token", token);
-  const res = await fetch(url, { cache: "no-store" });
+  const res = await fetch(url, {
+    cache: "no-store",
+    headers: { Authorization: `Bearer ${token}` },
+  });
   const json: any = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new MetaError(json?.error?.message || `Meta respondió ${res.status}`, res.status, json);
@@ -39,7 +41,6 @@ export const PHONE_FIELDS = [
   "is_official_business_account",
   "messaging_limit_tier",
   "throughput",
-  "health_status",
   "last_onboarded_time",
 ].join(",");
 
@@ -51,7 +52,6 @@ const PHONE_FIELDS_FALLBACK = [
   "quality_rating",
   "messaging_limit_tier",
   "throughput",
-  "health_status",
 ].join(",");
 
 export const WABA_FIELDS = [
@@ -106,6 +106,17 @@ async function metaGetFieldsWithFallback<T>(
   throw lastError;
 }
 
+export type SendingStatus = "AVAILABLE" | "LIMITED" | "BLOCKED";
+
+export type SendingHealth = {
+  can_send_message?: SendingStatus;
+  entities?: {
+    entity_type?: string;
+    can_send_message?: SendingStatus;
+    errors?: { error_code?: number }[];
+  }[];
+};
+
 export type PhoneHealth = {
   id: string;
   display_phone_number?: string;
@@ -120,7 +131,7 @@ export type PhoneHealth = {
   is_official_business_account?: boolean;
   messaging_limit_tier?: string;
   throughput?: { level?: string };
-  health_status?: { can_send_message?: string; entities?: unknown[] };
+  health_status?: SendingHealth;
   last_onboarded_time?: string;
 };
 
@@ -133,6 +144,7 @@ export type WabaHealth = {
   account_review_status?: string;
   business_verification_status?: string;
   ownership_type?: string;
+  whatsapp_business_manager_messaging_limit?: string | number;
   on_behalf_of_business_info?: { id?: string; name?: string; status?: string; type?: string };
 };
 
@@ -146,11 +158,17 @@ function unwrapProfile(value: unknown): Record<string, unknown> {
   return obj;
 }
 
-export async function getHealth(base: string, token: string, phoneNumberId: string, wabaId: string) {
-  const [phone, waba, profile, blocked] = await Promise.allSettled([
+export async function getHealth(base: string, token: string, phoneNumberId: string, wabaId: string): Promise<{
+  phone: Partial<PhoneHealth> & { error?: string };
+  waba: Partial<WabaHealth> & { error?: string };
+  profile: Record<string, unknown>;
+  blocked: { data?: unknown[]; error?: string };
+}> {
+  const [phone, waba, profile, blocked, sending, messagingLimit] = await Promise.allSettled([
     metaGetFieldsWithFallback<PhoneHealth>(base, token, `/${phoneNumberId}`, [
       PHONE_FIELDS,
       PHONE_FIELDS_FALLBACK,
+      "id,display_phone_number,verified_name,quality_rating",
     ]),
     metaGetFieldsWithFallback<WabaHealth>(base, token, `/${wabaId}`, [
       WABA_FIELDS,
@@ -161,15 +179,27 @@ export async function getHealth(base: string, token: string, phoneNumberId: stri
       fields: "about,address,description,email,profile_picture_url,websites,vertical",
     }),
     metaGet<{ data?: unknown[] }>(base, token, `/${phoneNumberId}/block_users`, { fields: "id,wa_id" }),
+    metaGet<{ health_status?: SendingHealth }>(base, token, `/${phoneNumberId}`, { fields: "health_status" }),
+    metaGet<Pick<WabaHealth, "whatsapp_business_manager_messaging_limit">>(
+      base, token, `/${wabaId}`, { fields: "whatsapp_business_manager_messaging_limit" }
+    ),
   ]);
   return {
-    phone: phone.status === "fulfilled" ? phone.value : { error: String(phone.reason?.message || phone.reason) },
-    waba: waba.status === "fulfilled" ? waba.value : { error: String(waba.reason?.message || waba.reason) },
+    phone: {
+      ...(phone.status === "fulfilled" ? phone.value : { error: "No se pudieron consultar los datos del número." }),
+      health_status: sending.status === "fulfilled" ? sending.value.health_status : undefined,
+    },
+    waba: {
+      ...(waba.status === "fulfilled" ? waba.value : { error: "No se pudieron consultar los datos de la cuenta de WhatsApp." }),
+      whatsapp_business_manager_messaging_limit: messagingLimit.status === "fulfilled"
+        ? messagingLimit.value.whatsapp_business_manager_messaging_limit
+        : undefined,
+    },
     profile:
       profile.status === "fulfilled"
         ? unwrapProfile(profile.value)
-        : { error: String(profile.reason?.message || profile.reason) },
-    blocked: blocked.status === "fulfilled" ? blocked.value : { error: String(blocked.reason?.message || blocked.reason) },
+        : { error: "No se pudo consultar el perfil del negocio." },
+    blocked: blocked.status === "fulfilled" ? blocked.value : { error: "No se pudieron consultar los contactos bloqueados." },
   };
 }
 

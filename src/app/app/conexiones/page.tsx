@@ -15,7 +15,6 @@ import {
 
 type Conn = {
   id: string;
-  provider?: string;
   phone: string | null;
   displayName: string | null;
   status: string | null;
@@ -35,7 +34,6 @@ type Filter = "all" | "active" | "attention" | "token";
 export default function Conexiones() {
   const [conns, setConns] = useState<Conn[]>([]);
   const [loading, setLoading] = useState(true);
-  const [msg, setMsg] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
   const [all, setAll] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
@@ -52,18 +50,6 @@ export default function Conexiones() {
   useEffect(() => {
     load();
   }, [load]);
-
-  async function adopt() {
-    setMsg("Importando…");
-    const r = await fetch("/api/connections/adopt", { method: "POST" });
-    const j = await r.json();
-    if (!r.ok) {
-      setMsg(`Error: ${j.error}`);
-      return;
-    }
-    setMsg(`Importadas: ${j.imported}`);
-    await load();
-  }
 
   const stats = useMemo(() => {
     const active = conns.filter((c) => c.status === "connected").length;
@@ -125,9 +111,6 @@ export default function Conexiones() {
               {all ? "Ver solo mías" : "Ver todas las cuentas"}
             </button>
           )}
-          <button onClick={adopt} className="btn-ghost">
-            Importar existente
-          </button>
           <Link href="/app/conectar" className="btn-primary">
             Conectar número
             <ArrowUpRight className="size-4" />
@@ -135,7 +118,6 @@ export default function Conexiones() {
         </div>
       </div>
 
-      {msg && <p className="mt-3 text-sm text-muted">{msg}</p>}
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-2">
@@ -210,15 +192,6 @@ export default function Conexiones() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate text-sm font-medium">
                         {c.displayName || "Sin nombre"}
-                      </span>
-                      <span
-                        className={`badge ${
-                          c.provider === "openbsp"
-                            ? "border-violet-200 bg-violet-50 text-violet-700"
-                            : "border-sky-200 bg-sky-50 text-sky-700"
-                        }`}
-                      >
-                        {c.provider === "openbsp" ? "OpenBSP" : "Easy"}
                       </span>
                     </div>
                     <div className="truncate text-xs text-muted">{c.phone || "—"}</div>

@@ -72,7 +72,7 @@ const COPY = {
     terms: "Al continuar aceptas los términos y la política de privacidad.",
     connect: "Conectar WhatsApp",
     connecting: "Creando sesión…",
-    hint: "Se abrirá la ventana oficial de EasyCoexistence con el registro de Meta.",
+    hint: "Se abrirá una ventana para completar el registro de WhatsApp.",
     webhook: {
       title: "Webhook de tu panel",
       notice:
@@ -113,7 +113,7 @@ const COPY = {
     terms: "By continuing you accept the terms and privacy policy.",
     connect: "Connect WhatsApp",
     connecting: "Creating session…",
-    hint: "The official EasyCoexistence window will open with the Meta registration.",
+    hint: "A window will open to complete WhatsApp registration.",
     webhook: {
       title: "Your panel webhook",
       notice:
@@ -235,8 +235,8 @@ export default async function OnboardingPage({
                 <p className="text-muted">
                   {isOpenBsp && index === 2
                     ? lang === "en"
-                      ? "The OpenBSP flow for WhatsApp opens (dedicated or coexistence)."
-                      : "Se abre el flujo de OpenBSP para WhatsApp (dedicado o coexistencia)."
+                      ? "Complete WhatsApp registration for a dedicated number or with coexistence."
+                      : "Completa el registro de WhatsApp para un número dedicado o en coexistencia."
                     : body}
                 </p>
               </div>
@@ -249,15 +249,15 @@ export default async function OnboardingPage({
             <Suspense fallback={<p className="text-sm text-muted">Cargando…</p>}>
               <OnboardingConnect
                 token={token}
-                provider={isOpenBsp ? "openbsp" : "easy"}
+                pollCompletion={isOpenBsp}
                 color={settings.brandColor}
                 cta={text.connect}
                 loadingLabel={text.connecting}
                 hint={
                   isOpenBsp
                     ? lang === "en"
-                      ? "The OpenBSP window will open to register your WhatsApp number."
-                      : "Se abrirá la ventana de OpenBSP con el registro de WhatsApp."
+                      ? "A window will open to register your WhatsApp number."
+                      : "Se abrirá una ventana para registrar tu número de WhatsApp."
                     : text.hint
                 }
                 defaultWebhookUrl={link.webhookUrl || ""}

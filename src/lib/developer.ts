@@ -1,3 +1,4 @@
+import { newWhatsAppConnector } from "./whatsapp-connector";
 import crypto from "node:crypto";
 import { and, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
 import { getDb } from "./db";
@@ -120,7 +121,6 @@ export function normalizeTenantRef(value: string) {
 export async function createOnboardingLink(opts: {
   accountId: string;
   tenantId: string;
-  provider?: string | null;
   label?: string | null;
   webhookUrl?: string | null;
   verifyToken?: string | null;
@@ -129,10 +129,7 @@ export async function createOnboardingLink(opts: {
   const token = generateOnboardingToken();
   const days = Math.min(Math.max(opts.days ?? 7, 1), 30);
   const expiresAt = new Date(Date.now() + days * 86_400_000);
-  const provider = normalizeProvider(opts.provider);
-  if (!provider) {
-    throw Object.assign(new Error("provider debe ser easy u openbsp"), { status: 400 });
-  }
+  const provider = newWhatsAppConnector();
 
   const [link] = await getDb()
     .insert(onboardingLinks)
@@ -151,12 +148,6 @@ export async function createOnboardingLink(opts: {
   return { link, token };
 }
 
-export function normalizeProvider(value: unknown) {
-  const provider = String(value ?? "").trim().toLowerCase();
-  if (!provider) return "easy";
-  return provider === "openbsp" || provider === "easy" ? provider : null;
-}
-
 export function onboardingPath(token: string) {
   return `/onboarding/${token}`;
 }
@@ -169,7 +160,6 @@ export function publicOnboardingLink(link: {
   id: string;
   accountId: string;
   tenantId: string;
-  provider?: string;
   label: string | null;
   webhookUrl: string | null;
   expiresAt: Date;
@@ -180,7 +170,6 @@ export function publicOnboardingLink(link: {
   return {
     id: link.id,
     tenantId: link.tenantId,
-    provider: link.provider || "easy",
     label: link.label,
     webhookUrl: link.webhookUrl,
     expiresAt: link.expiresAt,

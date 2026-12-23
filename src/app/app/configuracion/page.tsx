@@ -620,7 +620,7 @@ export default function Configuracion() {
               {supportEmail && <p className="mt-3 text-[11px] text-muted">Soporte: {supportEmail}</p>}
             </div>
             <p className="mt-3 text-[11px] text-muted">
-              La ventana de Meta sigue mostrando al proveedor de tecnología correspondiente.
+              Esta personalización se aplica a las páginas de Coexis.
             </p>
           </aside>
         </div>

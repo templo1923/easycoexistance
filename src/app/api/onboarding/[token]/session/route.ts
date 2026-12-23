@@ -63,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     if (link.provider === "openbsp") {
       const service = String((body as { service?: unknown }).service || "whatsapp").trim().toLowerCase() || "whatsapp";
       if (service !== "whatsapp") {
-        return fail("Por ahora OpenBSP solo está habilitado para WhatsApp.", 400);
+        return fail("Solo está habilitado WhatsApp.", 400);
       }
       const { session, url } = await startOpenBspConnect({
         accountId: account.id,
@@ -82,7 +82,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
         .set({ pendingExternalRef: externalRef, pendingSessionId: session.id })
         .where(eq(onboardingLinks.id, link.id));
 
-      return ok({ url, sessionId: session.id, provider: "openbsp" });
+      return ok({ url, sessionId: session.id, completion: "poll" });
     }
 
     const session = await easy.createSession({
@@ -99,7 +99,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
       .set({ pendingExternalRef: externalRef, pendingSessionId: session.id })
       .where(eq(onboardingLinks.id, link.id));
 
-    return ok({ url: session.url, sessionId: session.id, provider: "easy" });
+    return ok({ url: session.url, sessionId: session.id, completion: "return" });
   } catch (e) {
     return handleError(e);
   }

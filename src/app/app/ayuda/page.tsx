@@ -10,7 +10,7 @@ export default function Ayuda() {
         <h2 className="font-semibold">¿Qué es Coexistence?</h2>
         <p className="mt-2 text-sm text-muted">
           La empresa sigue usando su número en la app de WhatsApp Business y, al mismo tiempo, la API oficial
-          de Meta funciona en ese mismo número. EasyCoexistence hace la conexión y el monitoreo; los mensajes
+          de Meta funciona en ese mismo número. Coexis gestiona la conexión y el monitoreo. Los mensajes
           nunca pasan por aquí.
         </p>
       </div>
@@ -36,7 +36,7 @@ export default function Ayuda() {
         <h2 className="font-semibold">¿Qué datos necesito para mi otro panel?</h2>
         <p className="mt-2 text-sm text-muted">
           Phone Number ID, WABA ID, número y Access Token. Están en la pestaña Resumen con botón de copiar.
-          No se guarda el token: se pide a Easy cuando lo necesitas.
+          El token se consulta cuando lo necesitas.
         </p>
       </div>
 
@@ -62,8 +62,7 @@ export default function Ayuda() {
         <h2 className="font-semibold">Enlaces de onboarding</h2>
         <p className="mt-2 text-sm text-muted">
           En Desarrolladores puedes crear enlaces de un solo uso para que tus clientes conecten su
-          número con su propia cuenta. El cliente ve tu marca, pero el popup de Meta siempre muestra
-          al proveedor de tecnología correspondiente.
+          número con su propia cuenta. Tu marca aparece en la página del enlace.
         </p>
       </div>
     </div>

@@ -1,5 +1,6 @@
 ﻿import { desc, eq } from "drizzle-orm";
 import { isAdmin, requireAccount } from "@/lib/auth";
+import { serializeConnectionEvent } from "@/lib/public-api";
 import { handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { connectionEvents, connections } from "@/lib/db/schema";
@@ -29,7 +30,7 @@ export async function GET(req: Request) {
       .orderBy(desc(connectionEvents.occurredAt))
       .limit(15);
 
-    return ok({ data: rows, isAdmin: admin });
+    return ok({ data: rows.map(serializeConnectionEvent), isAdmin: admin });
   } catch (e) {
     return handleError(e);
   }

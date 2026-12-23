@@ -31,7 +31,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
         webhookUrl,
         verifyToken,
       });
-      return ok({ url, sessionId: session.id, externalRef: conn.externalRef, provider: "openbsp" });
+      return ok({ url, sessionId: session.id, externalRef: conn.externalRef, completion: "poll" });
     }
 
     if (webhookUrl && !verifyToken) return fail("Falta verify_token guardado para reconectar", 409);
@@ -45,7 +45,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
       channel: "whatsapp",
     });
 
-    return ok({ url: session.url, sessionId: session.id, externalRef: conn.externalRef, provider: "easy" });
+    return ok({ url: session.url, sessionId: session.id, externalRef: conn.externalRef, completion: "return" });
   } catch (e) {
     return handleError(e);
   }

@@ -14,9 +14,9 @@ export async function getCredentials(conn: Connection) {
   }
 
   if (conn.provider === "openbsp") {
-    if (!conn.openbspAddress) throw missingToken("La conexión OpenBSP no tiene dirección guardada");
+    if (!conn.openbspAddress) throw missingToken("Faltan datos de la conexión. Reconecta el número.");
     const token = await openbsp.getAddressToken(conn.openbspAddress, conn.openbspService || "whatsapp");
-    if (!token) throw missingToken("OpenBSP no entregó access_token");
+    if (!token) throw missingToken("Las credenciales del número no están disponibles.");
     return {
       access_token: token,
       graph_api_base: process.env.META_GRAPH_BASE_URL || "https://graph.facebook.com/v21.0",
@@ -26,7 +26,7 @@ export async function getCredentials(conn: Connection) {
 
   const full = await easy.getConnection(conn.easyConnectionId!, true);
   if (!full.credentials?.access_token) {
-    throw missingToken("Easy no entregó access_token");
+    throw missingToken("Las credenciales del número no están disponibles.");
   }
   return full.credentials;
 }

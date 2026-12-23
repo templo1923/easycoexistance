@@ -1,8 +1,9 @@
 import { eq } from "drizzle-orm";
 import { isAdmin, requireAccount } from "@/lib/auth";
-import { handleError, ok } from "@/lib/api";
+import { fail, handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { connections } from "@/lib/db/schema";
+import { newWhatsAppConnector } from "@/lib/whatsapp-connector";
 import { easy } from "@/lib/easy";
 import { easyToRow, makeExternalRef, ownsExternalRef, recomputeAlerts } from "@/lib/connections";
 
@@ -11,6 +12,7 @@ export const runtime = "nodejs";
 export async function POST() {
   try {
     const account = await requireAccount();
+    if (newWhatsAppConnector() !== "easy") return fail("Importación no disponible", 404);
     const admin = isAdmin(account);
     const db = getDb();
     const existing = await db

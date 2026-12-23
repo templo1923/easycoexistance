@@ -5,7 +5,6 @@ import { getDb } from "@/lib/db";
 import { onboardingLinks, tenants } from "@/lib/db/schema";
 import {
   createOnboardingLink,
-  normalizeProvider,
   onboardingUrl,
   publicOnboardingLink,
   requireTenant,
@@ -63,14 +62,10 @@ export async function POST(req: Request) {
       return fail(`El verify token debe tener al menos ${MIN_VERIFY_TOKEN_LENGTH} caracteres`);
     }
 
-    const provider = normalizeProvider(body.provider);
-    if (!provider) return fail("provider debe ser easy u openbsp");
-
     await requireTenant(account.id, tenantId);
     const created = await createOnboardingLink({
       accountId: account.id,
       tenantId,
-      provider,
       label: body.label ? String(body.label) : null,
       webhookUrl: webhookUrl || null,
       verifyToken: verifyToken || null,

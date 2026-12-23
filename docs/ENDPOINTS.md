@@ -9,7 +9,7 @@ Leyenda: 🔒 requiere sesión Clerk + ownership de la conexión.
 
 | Método | Ruta | Auth | Qué hace | Llamadas |
 |---|---|---|---|---|
-| POST | `/api/connect/session` | 🔒 | Crea sesión hosted de Easy | Easy `POST /connect-sessions` |
+| POST | `/api/connect/session` | 🔒 | Crea una sesión de WhatsApp | Conector del servidor |
 | GET | `/api/connect/session/[id]` | 🔒 | Estado de la sesión | Easy `GET /connect-sessions/{id}` |
 | POST | `/api/connect/finalize` | 🔒 | Valida, guarda conexión y aplica webhook | Easy `GET /connect-sessions/{id}`, `GET /connections/{id}?credentials=1`, `PUT /connections/{id}/webhook` |
 | POST | `/api/connect/cancel` | 🔒 | Marca sesión cancelada local | — |
@@ -70,7 +70,7 @@ Leyenda: 🔒 requiere sesión Clerk + ownership de la conexión.
 ## Reglas transversales
 
 - Toda ruta 🔒 valida `account_id` del usuario y que la conexión le pertenezca.
-- Errores de Easy: `{ "error": { "code", "message" } }` -> se normalizan a `{ error, code }`.
+- Los errores de los conectores se devuelven con un mensaje general y el estado HTTP.
 - `meta_rejected` al aplicar webhook -> se devuelve al UI con el mensaje de Meta.
 - `token_ready=false` -> el UI muestra "Reconectar", no intenta Graph API.
 - `access_token` nunca se guarda ni se devuelve en listados; solo en `/credentials` bajo demanda.
@@ -115,11 +115,12 @@ Requiere `Authorization: Bearer cx_live_...` y scopes. Los endpoints de lectura 
 - Eventos actuales: `connection.connected`, `alert.opened`, `alert.resolved`, `heartbeat`, `ping`.
 - No incluyen contenido de mensajes ni access tokens.
 
-## OpenBSP (proveedor adicional)
+## Conectores internos
 
-- `provider` en `/api/connect/session`, `/api/developer/links` y `/api/v1/tenants/[id]/onboarding-link` acepta `easy` (default) u `openbsp`.
-- Flujo directo: `POST /api/connect/session` con `provider: "openbsp"` crea un token de onboarding en OpenBSP y devuelve `url` + `sessionId` local. El cliente sondea `GET /api/connect/finalize?session=...&provider=openbsp` hasta que haya `connectionId`.
-- Onboarding: el enlace guarda `provider`; el cliente sondea `GET /api/onboarding/[token]/finalize?session=...`.
+- Las altas directas y enlaces nuevos usan OpenBSP para WhatsApp. El servidor puede elegir Easy con `WHATSAPP_CONNECTOR=easy`. Los enlaces y conexiones ya creados conservan su conector.
+- `POST /api/connect/session` devuelve `url`, `sessionId` y `completion`. Con `completion: "poll"` el cliente sondea `GET /api/connect/finalize?session=...&completion=poll` hasta obtener `connectionId`. Con `completion: "return"` el registro vuelve al panel.
+- Cuando el registro por enlace devuelve `completion: "poll"`, el cliente sondea `GET /api/onboarding/[token]/finalize?session=...`.
+- `GET /api/connections/[id]/health` consulta el número, la cuenta y su estado de envío en Meta Graph API.
 - `POST /api/webhooks/openbsp`: firma Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`), dedupe en `events_inbox` (`openbsp:<id>`) y upsert de la conexión por `extra.onboarding_token_id` (fallback `verify_token`/`callback_url`).
 - `connections.provider` (`easy` | `openbsp`), `connectionType` (`coexistence` | `dedicated`), `openbspAddress` y `openbspService`; `easyConnectionId` es nullable.
 - OpenBSP (WhatsApp): `flow_type = existing_phone_number` se guarda como `coexistence`; `new_phone_number`/`only_waba` como `dedicated`.

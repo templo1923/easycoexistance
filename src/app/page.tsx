@@ -81,7 +81,7 @@ const compare = [
 const faqs = [
   [
     "¿Coexis es un BSP o reemplaza a Meta?",
-    "No. Coexis es una capa de onboarding y monitoreo sobre EasyCoexistence y la API oficial de WhatsApp Cloud. Tu número sigue siendo de tu negocio.",
+    "No. Coexis te ayuda a conectar y monitorear tu número a través de la API oficial de WhatsApp. Tu número sigue siendo de tu negocio.",
   ],
   [
     "¿Coexis puede leer los mensajes?",
@@ -328,8 +328,7 @@ export default function Landing() {
             <Code className="size-5 text-accent" />
             <h3 className="mt-4 font-medium">API v1 con scopes</h3>
             <p className="mt-2 text-sm leading-relaxed text-muted">
-              Crea clientes, lee conexiones y eventos con API keys propias. La clave de EasyCoexistence
-              nunca sale del servidor.
+              Crea clientes, lee conexiones y eventos con API keys propias. Cada clave tiene permisos propios.
             </p>
           </div>
           <div className="card p-6">
@@ -605,7 +604,7 @@ export default function Landing() {
           <span>© 2026 Coexis</span>
         </div>
         <div className="mx-auto max-w-6xl px-6 pb-8 text-center text-xs text-muted sm:text-left">
-          Construido sobre EasyCoexistence y la API oficial de Meta Cloud.
+          Conexión y monitoreo para WhatsApp Business.
         </div>
       </footer>
     </main>

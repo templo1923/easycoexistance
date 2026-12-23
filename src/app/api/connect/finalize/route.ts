@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const sessionId: string | undefined = body.session;
     if (!sessionId) return fail("Falta session");
 
-    if (body.provider === "openbsp") {
+    if (body.completion === "poll" || body.provider === "openbsp") {
       const status = await getOpenBspConnectStatus({ accountId: account.id, sessionId });
       if (!status) return fail("Sesión no encontrada", 404);
       if (status.connectionId && status.connection) {
@@ -120,14 +120,13 @@ export async function GET(req: Request) {
     const sessionId = url.searchParams.get("session");
     if (!sessionId) return fail("Falta session");
 
-    if (url.searchParams.get("provider") === "openbsp") {
+    if (url.searchParams.get("completion") === "poll" || url.searchParams.get("provider") === "openbsp") {
       const status = await getOpenBspConnectStatus({ accountId: account.id, sessionId });
       if (!status) return fail("Sesión no encontrada", 404);
       return ok({
         pending: status.pending,
         expired: status.expired,
         connectionId: status.connectionId,
-        provider: "openbsp",
       });
     }
 
@@ -142,7 +141,7 @@ export async function GET(req: Request) {
           .where(and(eq(connections.easyConnectionId, session.connection_id), eq(connections.accountId, account.id)))
           .limit(1)
       : [];
-    return ok({ session, connectionId: existing[0]?.id ?? null });
+    return ok({ session: { status: session.status }, connectionId: existing[0]?.id ?? null });
   } catch (e) {
     return handleError(e);
   }

@@ -7,11 +7,10 @@ export default function Conectar() {
   const router = useRouter();
   const [webhookUrl, setWebhookUrl] = useState("");
   const [verifyToken, setVerifyToken] = useState("");
-  const [provider, setProvider] = useState<"easy" | "openbsp">("easy");
   const [showNotice, setShowNotice] = useState(false);
   const [loading, setLoading] = useState(false);
   const [waitingPopup, setWaitingPopup] = useState(false);
-  const [openbspSession, setOpenbspSession] = useState<string | null>(null);
+  const [pendingSession, setPendingSession] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const popupRef = useRef<Window | null>(null);
@@ -67,7 +66,7 @@ export default function Conectar() {
   }, [router]);
 
   useEffect(() => {
-    if (!waitingPopup || openbspSession) return;
+    if (!waitingPopup || pendingSession) return;
 
     const interval = setInterval(() => {
       if (popupRef.current && popupRef.current.closed) {
@@ -80,10 +79,10 @@ export default function Conectar() {
     }, 500);
 
     return () => clearInterval(interval);
-  }, [waitingPopup, openbspSession, router]);
+  }, [waitingPopup, pendingSession, router]);
 
   useEffect(() => {
-    if (!waitingPopup || !openbspSession) return;
+    if (!waitingPopup || !pendingSession) return;
     let stopped = false;
     let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -95,7 +94,7 @@ export default function Conectar() {
       popupRef.current = null;
       setWaitingPopup(false);
       setLoading(false);
-      setOpenbspSession(null);
+      setPendingSession(null);
       fn();
     };
 
@@ -104,7 +103,7 @@ export default function Conectar() {
       const closed = !popupRef.current || popupRef.current.closed;
       try {
         const res = await fetch(
-          `/api/connect/finalize?session=${encodeURIComponent(openbspSession!)}&provider=openbsp`,
+          `/api/connect/finalize?session=${encodeURIComponent(pendingSession!)}&completion=poll`,
           { cache: "no-store" }
         );
         const data = await res.json();
@@ -137,7 +136,7 @@ export default function Conectar() {
       clearTimeout(initial);
       if (timer) clearInterval(timer);
     };
-  }, [waitingPopup, openbspSession, router]);
+  }, [waitingPopup, pendingSession, router]);
 
   function openCompactPopup() {
     const width = 480;
@@ -204,7 +203,7 @@ export default function Conectar() {
       const res = await fetch("/api/connect/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, provider }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo crear la sesión");
@@ -225,15 +224,15 @@ export default function Conectar() {
         } catch {
           // si el navegador no permite escribir en la ventana emergente, el finalize usa lo guardado en servidor
         }
-        if (data.provider === "openbsp") {
-          setOpenbspSession(data.sessionId);
+        if (data.completion === "poll") {
+          setPendingSession(data.sessionId);
         }
         popup.location.href = data.url;
         popup.focus();
         setShowNotice(false);
         setWaitingPopup(true);
-      } else if (data.provider === "openbsp") {
-        setError("Permite las ventanas emergentes del navegador para conectar con OpenBSP.");
+      } else if (data.completion === "poll") {
+        setError("Permite las ventanas emergentes del navegador para conectar WhatsApp.");
         popupRef.current = null;
         setLoading(false);
         setWaitingPopup(false);
@@ -263,27 +262,6 @@ export default function Conectar() {
           <p className="mt-1 text-xs leading-relaxed">
             Configurarlo ahora también permite que Meta importe el historial. Si lo dejas para
             después, los mensajes nuevos sí llegarán, pero el historial no.
-          </p>
-        </div>
-
-        <div>
-          <label className="label" htmlFor="provider">
-            Proveedor
-          </label>
-          <select
-            id="provider"
-            className="input"
-            value={provider}
-            onChange={(e) => setProvider(e.target.value as "easy" | "openbsp")}
-            disabled={loading}
-          >
-            <option value="easy">EasyCoexistence (WhatsApp Coexistence)</option>
-            <option value="openbsp">OpenBSP (WhatsApp dedicado y coexistencia)</option>
-          </select>
-          <p className="mt-1 text-xs text-muted">
-            {provider === "easy"
-              ? "Registro oficial de Meta con WhatsApp Coexistence a través de EasyCoexistence."
-              : "Registro con OpenBSP para WhatsApp dedicado o coexistencia. El webhook se aplica con el token de onboarding."}
           </p>
         </div>
 
@@ -331,9 +309,7 @@ export default function Conectar() {
           <div className="rounded-xl border border-border bg-surface-2/80 p-4 space-y-3">
             <p className="text-sm font-medium">Antes de abrir la ventana de conexión</p>
             <p className="text-xs leading-relaxed text-muted">
-              {provider === "easy"
-                ? "Se abrirá una ventana emergente para el registro oficial de Meta a través del conector técnico. Completa los pasos ahí y, al cerrar o terminar, volverás a la pantalla inicial."
-                : "Se abrirá una ventana emergente de OpenBSP para completar el registro. Mantenla abierta hasta terminar: esta pantalla detectará la conexión automáticamente."}
+              Completa el registro de WhatsApp en la ventana emergente. Esta pantalla detectará la conexión al terminar.
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -368,8 +344,8 @@ export default function Conectar() {
 
         {waitingPopup && (
           <p className="text-xs text-muted">
-            {openbspSession
-              ? "Ventana de OpenBSP abierta. Cuando completes el registro, esta pantalla te llevará a la conexión."
+            {pendingSession
+              ? "Ventana de conexión abierta. Cuando completes el registro, esta pantalla te llevará a la conexión."
               : "Ventana de conexión abierta. Si cancelas o cierras la ventana, regresarás a la pantalla inicial."}
           </p>
         )}

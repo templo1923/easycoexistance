@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   title: "Coexis — Monitoreo de WhatsApp Business",
   description: "Onboarding, ruteo y monitoreo para WhatsApp Business. Tus mensajes van directo a tu CRM.",
   applicationName: "Coexis",
-  keywords: ["WhatsApp", "Coexistence", "Cloud API", "WABA", "EasyCoexistence"],
+  keywords: ["WhatsApp", "Coexistence", "Cloud API", "WABA"],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeftRight, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
+import type { getHealth, SendingHealth, SendingStatus } from "@/lib/meta";
 import {
   qualityColor,
   qualityLabel,
@@ -16,16 +17,12 @@ import {
   templateStatusColor,
   templateStatusLabel,
 } from "@/lib/format";
-import type { CompareRow, CompareStatus } from "@/lib/compare";
 
 type Conn = {
   id: string;
   externalRef: string;
-  provider?: string;
+  canEditWebhook?: boolean;
   connectionType?: string;
-  easyConnectionId: string | null;
-  openbspAddress?: string | null;
-  openbspService?: string | null;
   phone: string | null;
   displayName: string | null;
   wabaId: string | null;
@@ -46,7 +43,7 @@ type Conn = {
   access: "owner" | "tenant" | "admin";
 };
 
-const TABS = ["Resumen", "Salud", "Validación", "Plantillas", "Webhook", "Historial"] as const;
+const TABS = ["Resumen", "Diagnóstico", "Plantillas", "Webhook", "Historial"] as const;
 type Tab = (typeof TABS)[number];
 
 async function getJson(url: string, init?: RequestInit) {
@@ -110,11 +107,7 @@ export default function Detalle() {
     try {
       await getJson(`/api/connections/${id}/sync`, { method: "POST" });
       await load();
-      setNotice(
-        conn?.provider === "openbsp"
-          ? "Datos sincronizados con OpenBSP y Meta."
-          : "Datos sincronizados con Meta y EasyCoexistence."
-      );
+      setNotice("Datos de la conexión sincronizados.");
     } catch (e) {
       setNotice((e as Error).message);
     } finally {
@@ -127,7 +120,7 @@ export default function Detalle() {
     setNotice("");
     try {
       const j = await getJson(`/api/connections/${id}/reconnect`, { method: "POST" });
-      if (j.provider !== "openbsp") {
+      if (j.completion !== "poll") {
         window.location.href = j.url;
         return;
       }
@@ -137,21 +130,21 @@ export default function Detalle() {
       const top = Math.max(0, Math.round(window.screen.height / 2 - height / 2));
       const popup = window.open(
         j.url,
-        "OpenBSPReconnect",
+        "CoexisReconnect",
         `width=${width},height=${height},top=${top},left=${left},toolbar=no,menubar=no,scrollbars=yes,resizable=no,location=no,status=no`
       );
-      if (!popup) throw new Error("Permite las ventanas emergentes del navegador para reconectar con OpenBSP.");
+      if (!popup) throw new Error("Permite las ventanas emergentes del navegador para reconectar WhatsApp.");
       for (let attempt = 0; attempt < 300; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         const statusRes = await fetch(
-          `/api/connect/finalize?session=${encodeURIComponent(j.sessionId)}&provider=openbsp`,
+          `/api/connect/finalize?session=${encodeURIComponent(j.sessionId)}&completion=poll`,
           { cache: "no-store" }
         );
         const status = await statusRes.json().catch(() => ({}));
         if (status.connectionId) {
           if (!popup.closed) popup.close();
           await load();
-          setNotice("Conexión actualizada con OpenBSP.");
+          setNotice("Conexión actualizada.");
           setBusy(null);
           return;
         }
@@ -172,12 +165,12 @@ export default function Detalle() {
   }
 
   async function removeConnection() {
-    const isOpenBsp = conn?.provider === "openbsp";
+    const removesRemoteConfig = conn?.canEditWebhook;
     if (
       !window.confirm(
-        isOpenBsp
-          ? "¿Eliminar esta conexión del panel? La cuenta en OpenBSP no se modifica. Esta acción no se puede deshacer."
-          : "¿Eliminar este número del panel? También se intentará eliminar en EasyCoexistence. Meta no se modifica. Esta acción no se puede deshacer."
+        removesRemoteConfig
+          ? "¿Eliminar este número del panel? También se intentará eliminar la configuración asociada. Esta acción no se puede deshacer."
+          : "¿Eliminar esta conexión del panel? Esta acción no se puede deshacer."
       )
     )
       return;
@@ -205,15 +198,6 @@ export default function Detalle() {
           <p className="mt-1 text-sm text-muted">{conn.phone || "—"} · {conn.externalRef}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <span
-            className={`badge ${
-              conn.provider === "openbsp"
-                ? "border-violet-200 bg-violet-50 text-violet-700"
-                : "border-sky-200 bg-sky-50 text-sky-700"
-            }`}
-          >
-            {conn.provider === "openbsp" ? "OpenBSP" : "EasyCoexistence"}
-          </span>
           <span className={`badge ${statusColor(conn.status)}`}>{statusLabel(conn.status)}</span>
           <span className={`badge ${qualityColor(conn.qualityRating)}`}>Calidad: {qualityLabel(conn.qualityRating)}</span>
           {!conn.tokenReady && <span className="badge border-amber-200 bg-amber-50 text-amber-700">Sin token</span>}
@@ -262,8 +246,7 @@ export default function Detalle() {
 
       <div className="mt-5">
         {tab === "Resumen" && <Resumen conn={conn} />}
-        {tab === "Salud" && <Salud conn={conn} />}
-        {tab === "Validación" && <Validacion conn={conn} />}
+        {tab === "Diagnóstico" && <Salud conn={conn} />}
         {tab === "Plantillas" && <PlantillasTab id={conn.id} readOnly={conn.access === "tenant"} />}
         {tab === "Webhook" && <Webhook conn={conn} onChange={load} readOnly={conn.access === "tenant"} />}
         {tab === "Historial" && <Historial id={conn.id} />}
@@ -302,15 +285,7 @@ function Resumen({ conn }: { conn: Conn }) {
           <Row label="Nombre" value={conn.displayName} />
           <Row label="WABA ID" value={conn.wabaId} />
           <Row label="Phone Number ID" value={conn.phoneNumberId} />
-          {conn.provider === "openbsp" ? (
-            <>
-              <Row label="OpenBSP address" value={conn.openbspAddress} />
-              <Row label="OpenBSP service" value={conn.openbspService} />
-              <Row label="Tipo" value={conn.connectionType} />
-            </>
-          ) : (
-            <Row label="Connection ID" value={conn.easyConnectionId} />
-          )}
+          <Row label="Tipo" value={conn.connectionType === "dedicated" ? "Dedicado" : conn.connectionType === "coexistence" ? "Coexistencia" : null} />
           <Row label="External ref" value={conn.externalRef} />
         </div>
       </div>
@@ -324,7 +299,7 @@ function Resumen({ conn }: { conn: Conn }) {
           <Row label="Envío" value={sendingLabel(conn.sendingHealth)} />
           <Row label="Código de bloqueo" value={blockCodeLabel(conn.sendingBlockCode)} />
           <Row label="Token listo" value={conn.tokenReady ? "Sí" : "No"} />
-          {conn.provider !== "openbsp" && <Row label="Inbound" value={conn.inboundMode} />}
+          {conn.canEditWebhook && <Row label="Inbound" value={conn.inboundMode} />}
           <Row label="Conectado" value={formatDate(conn.connectedAt)} />
           <Row label="Última sync" value={formatDate(conn.lastSyncedAt)} />
         </div>
@@ -365,29 +340,106 @@ function Resumen({ conn }: { conn: Conn }) {
   );
 }
 
+const SENDING_STATES: Record<SendingStatus, { label: string; color: string }> = {
+  AVAILABLE: { label: "Envío disponible", color: "border-emerald-200 bg-emerald-50 text-emerald-800" },
+  LIMITED: { label: "Envío limitado", color: "border-amber-200 bg-amber-50 text-amber-800" },
+  BLOCKED: { label: "Envío bloqueado", color: "border-red-200 bg-red-50 text-red-800" },
+};
+
+const HEALTH_ENTITIES: Record<string, string> = {
+  PHONE_NUMBER: "Número",
+  WABA: "Cuenta de WhatsApp",
+  BUSINESS: "Negocio",
+  APP: "Aplicación",
+  TEMPLATE: "Plantilla",
+};
+
+const HEALTH_ACTIONS: Record<number, string> = {
+  141006: "Revisa el método de pago de la cuenta de WhatsApp.",
+  141010: "Revisa la verificación del negocio en Meta.",
+  141002: "Revisa el estado de aprobación de la plantilla.",
+};
+
 function Salud({ conn }: { conn: Conn }) {
-  const [data, setData] = useState<any>(null);
+  const [result, setResult] = useState<{ health: Awaited<ReturnType<typeof getHealth>>; fetchedAt: string } | null>(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    getJson(`/api/connections/${conn.id}/health`)
-      .then((j) => setData(j.health))
-      .catch((e) => setErr((e as Error).message))
-      .finally(() => setLoading(false));
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr("");
+    try {
+      setResult(await getJson(`/api/connections/${conn.id}/health`));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
   }, [conn.id]);
 
-  if (loading) return <p className="text-sm text-muted">Consultando Meta…</p>;
-  if (err) return <div className="card p-5 text-sm text-red-600">{err}</div>;
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const phone = data?.phone || {};
-  const waba = data?.waba || {};
-  const rawProfile = data?.profile || {};
-  const profile = Array.isArray(rawProfile.data) ? rawProfile.data[0] || {} : rawProfile;
-  const errors = [phone.error, waba.error, profile.error].filter(Boolean);
+  const data = result?.health;
+  const phone = data?.phone;
+  const waba = data?.waba;
+  const profile = data?.profile;
+  const errors = [phone?.error, waba?.error, profile?.error]
+    .filter((error): error is string => typeof error === "string");
+  const sending: SendingHealth | undefined = phone?.health_status;
+  const state = sending?.can_send_message && SENDING_STATES[sending.can_send_message];
+  const entities = Array.isArray(sending?.entities) ? sending.entities : [];
 
   return (
     <div className="space-y-4">
+      <div className="card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-semibold">Estado de envío en WhatsApp</h2>
+            {result && <p className="mt-1 text-xs text-muted">Consultado en Meta {formatDate(result.fetchedAt)}</p>}
+          </div>
+          <button onClick={load} disabled={loading} className="btn-ghost">
+            <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+            {loading ? "Consultando…" : "Actualizar diagnóstico"}
+          </button>
+        </div>
+        {err && <p role="alert" className="mt-3 text-sm text-red-600">{err}</p>}
+        {result && (
+          <>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <span className={`badge ${state ? state.color : "border-border bg-surface-2 text-muted"}`}>
+                {state ? state.label : "Estado de envío no disponible"}
+              </span>
+              <span className={`badge ${qualityColor(phone?.quality_rating)}`}>
+                Calidad {qualityLabel(phone?.quality_rating)}
+              </span>
+            </div>
+            {entities.map((entity, index) => {
+              const label = entity.entity_type && HEALTH_ENTITIES[entity.entity_type];
+              if (!label) return null;
+              const entityState = entity.can_send_message && SENDING_STATES[entity.can_send_message];
+              const codes = Array.from(new Set(
+                (Array.isArray(entity.errors) ? entity.errors : [])
+                  .flatMap(({ error_code }) => typeof error_code === "number" ? [error_code] : [])
+              ));
+              return (
+                <div key={`${entity.entity_type}-${index}`} className="mt-3 border-t border-border pt-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{label}</span>
+                    {entityState && <span className={`badge ${entityState.color}`}>{entityState.label}</span>}
+                  </div>
+                  {codes.map((code) => (
+                    <p key={code} className="mt-1 text-muted">
+                      #{code} · {HEALTH_ACTIONS[code] || "Consulta el detalle de este código en WhatsApp Manager."}
+                    </p>
+                  ))}
+                </div>
+              );
+            })}
+          </>
+        )}
+      </div>
       {errors.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
           <div className="font-semibold">Meta respondió con observaciones</div>
@@ -398,231 +450,47 @@ function Salud({ conn }: { conn: Conn }) {
           </ul>
         </div>
       )}
-    <div className="grid gap-4 lg:grid-cols-2">
+    {result && <div className="grid gap-4 lg:grid-cols-2">
       <div className="card p-5">
         <h2 className="font-semibold">Número (Meta)</h2>
         <div className="mt-2">
-          <Row label="Estado" value={phone.status} />
-          <Row label="Calidad" value={qualityLabel(phone.quality_rating)} />
-          <Row label="Nombre verificado" value={phone.verified_name} />
-          <Row label="name_status" value={phone.name_status} />
-          <Row label="Verificación de código" value={phone.code_verification_status} />
-          <Row label="platform_type" value={phone.platform_type} />
-          <Row label="account_mode" value={phone.account_mode} />
-          <Row label="Límite" value={tierLabel(phone.messaging_limit_tier)} />
-          <Row label="Throughput" value={phone.throughput?.level} />
-          <Row label="PIN activo" value={phone.is_pin_enabled ? "Sí" : "No"} />
-          <Row label="Cuenta oficial" value={phone.is_official_business_account ? "Sí" : "No"} />
-          <Row label="Puede enviar" value={phone.health_status?.can_send_message} />
-          <Row label="Onboarding" value={formatDate(phone.last_onboarded_time)} />
+          <Row label="Estado" value={phone?.status} />
+          <Row label="Calidad" value={qualityLabel(phone?.quality_rating)} />
+          <Row label="Nombre verificado" value={phone?.verified_name} />
+          <Row label="name_status" value={phone?.name_status} />
+          <Row label="Verificación de código" value={phone?.code_verification_status} />
+          <Row label="platform_type" value={phone?.platform_type} />
+          <Row label="account_mode" value={phone?.account_mode} />
+          <Row label="Límite del número" value={tierLabel(phone?.messaging_limit_tier)} />
+          <Row label="Throughput" value={phone?.throughput?.level} />
+          <Row label="PIN activo" value={phone?.is_pin_enabled == null ? null : phone?.is_pin_enabled ? "Sí" : "No"} />
+          <Row label="Cuenta oficial" value={phone?.is_official_business_account == null ? null : phone?.is_official_business_account ? "Sí" : "No"} />
+          <Row label="Onboarding" value={formatDate(phone?.last_onboarded_time)} />
         </div>
       </div>
 
       <div className="card p-5">
         <h2 className="font-semibold">WABA (Meta)</h2>
         <div className="mt-2">
-          <Row label="Nombre" value={waba.name} />
-          <Row label="Moneda" value={waba.currency} />
-          <Row label="Zona horaria" value={waba.timezone_id} />
-          <Row label="Namespace de plantillas" value={waba.message_template_namespace} />
-          <Row label="Revisión de cuenta" value={waba.account_review_status} />
-          <Row label="Verificación de empresa" value={waba.business_verification_status} />
-          <Row label="ownership_type" value={waba.ownership_type} />
-          <Row label="Negocio" value={waba.on_behalf_of_business_info?.name} />
-          <Row label="ID del negocio" value={waba.on_behalf_of_business_info?.id} />
+          <Row label="Nombre" value={waba?.name} />
+          <Row label="Moneda" value={waba?.currency} />
+          <Row label="Zona horaria" value={waba?.timezone_id} />
+          <Row label="Namespace de plantillas" value={waba?.message_template_namespace} />
+          <Row label="Límite de mensajería" value={waba?.whatsapp_business_manager_messaging_limit} />
+          <Row label="Revisión de cuenta" value={waba?.account_review_status} />
+          <Row label="Verificación de empresa" value={waba?.business_verification_status} />
+          <Row label="ownership_type" value={waba?.ownership_type} />
         </div>
         <h3 className="mt-4 font-semibold">Perfil del negocio</h3>
         <div className="mt-2">
-          <Row label="about" value={profile.about} />
-          <Row label="Descripción" value={profile.description} />
-          <Row label="Email" value={profile.email} />
-          <Row label="Sitio web" value={Array.isArray(profile.websites) ? profile.websites.join(", ") : profile.websites} />
-          <Row label="Categoría" value={profile.vertical} />
+          <Row label="about" value={String(profile?.about ?? "") || null} />
+          <Row label="Descripción" value={String(profile?.description ?? "") || null} />
+          <Row label="Email" value={String(profile?.email ?? "") || null} />
+          <Row label="Sitio web" value={Array.isArray(profile?.websites) ? profile.websites.join(", ") : null} />
+          <Row label="Categoría" value={String(profile?.vertical ?? "") || null} />
         </div>
       </div>
-    </div>
-    </div>
-  );
-}
-
-type CompareResponse = {
-  fetchedAt: string;
-  easy: any;
-  meta: any;
-  metaAvailable: boolean;
-  comparison: CompareRow[];
-  errors: Record<string, string>;
-};
-
-const COMPARE_BADGES: Record<CompareStatus, string> = {
-  match: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  diff: "border-amber-200 bg-amber-50 text-amber-700",
-  easy_only: "border-sky-200 bg-sky-50 text-sky-700",
-  meta_only: "border-violet-200 bg-violet-50 text-violet-700",
-  unavailable: "border-border bg-surface-2 text-muted",
-};
-
-const COMPARE_LABELS: Record<CompareStatus, string> = {
-  match: "Coincide",
-  diff: "Difiere",
-  easy_only: "Solo Easy",
-  meta_only: "Solo Meta",
-  unavailable: "Sin dato",
-};
-
-function compareValue(value: unknown) {
-  if (value === null || value === undefined || value === "") return "—";
-  if (typeof value === "boolean") return value ? "Sí" : "No";
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
-}
-
-function Validacion({ conn }: { conn: Conn }) {
-  const [data, setData] = useState<CompareResponse | null>(null);
-  const [err, setErr] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setErr("");
-    try {
-      const j = await getJson(`/api/connections/${conn.id}/compare`);
-      setData(j);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [conn.id]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const summary = (data?.comparison || []).reduce<Record<string, number>>((acc, row) => {
-    acc[row.status] = (acc[row.status] || 0) + 1;
-    return acc;
-  }, {});
-  const errors = Object.entries(data?.errors || {});
-  const isOpenBsp = conn.provider === "openbsp";
-  const providerLabel = isOpenBsp ? "OpenBSP" : "EasyCoexistence";
-  const providerShort = isOpenBsp ? "OpenBSP" : "Easy";
-  const compareLabel = (status: CompareStatus) =>
-    status === "easy_only" ? `Solo ${providerShort}` : COMPARE_LABELS[status];
-
-  return (
-    <div className="space-y-4">
-      <div className="card p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 font-semibold">
-              <ArrowLeftRight className="size-4 text-accent" />
-              Validación {providerShort} vs Meta
-            </h2>
-            <p className="mt-1 text-sm text-muted">
-              Consulta real a {providerLabel} y a Meta con el token del número. No muestra tokens.
-            </p>
-            {data && (
-              <p className="mt-1 text-xs text-muted">Última consulta: {formatDate(data.fetchedAt)}</p>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <button onClick={load} disabled={loading} className="btn-ghost">
-              <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
-              {loading ? "Consultando..." : "Consultar ahora"}
-            </button>
-            {data && <Copy value={JSON.stringify(data, null, 2)} />}
-          </div>
-        </div>
-
-        {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
-
-        {data && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            <span className="badge border-emerald-200 bg-emerald-50 text-emerald-700">
-              Coinciden {summary.match || 0}
-            </span>
-            <span className="badge border-amber-200 bg-amber-50 text-amber-700">
-              Difieren {summary.diff || 0}
-            </span>
-            <span className="badge border-sky-200 bg-sky-50 text-sky-700">
-              Solo {providerShort} {summary.easy_only || 0}
-            </span>
-            <span className="badge border-violet-200 bg-violet-50 text-violet-700">
-              Solo Meta {summary.meta_only || 0}
-            </span>
-            <span className="badge border-border bg-surface-2 text-muted">
-              Sin dato {summary.unavailable || 0}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {data && !data.metaAvailable && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-          Meta no se pudo consultar: {data.errors.meta || "sin token o sin IDs"}.
-          {!conn.tokenReady && " Reconecta el número para obtener un token válido."}
-        </div>
-      )}
-
-      {errors.length > 0 && (
-        <div className="card p-5">
-          <h3 className="text-sm font-semibold">Errores de la consulta</h3>
-          <div className="mt-2 space-y-1 text-xs text-muted">
-            {errors.map(([key, value]) => (
-              <div key={key}>
-                <span className="font-mono">{key}</span>: {value}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {data && (
-        <div className="card overflow-x-auto">
-          <table className="w-full min-w-[720px] text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-[11px] uppercase tracking-wider text-muted">
-                <th className="px-4 py-3 font-semibold">Campo</th>
-                <th className="px-4 py-3 font-semibold">{providerLabel}</th>
-                <th className="px-4 py-3 font-semibold">Meta Graph API</th>
-                <th className="px-4 py-3 text-right font-semibold">Comparación</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.comparison.map((row) => (
-                <tr
-                  key={row.key}
-                  className={`border-b border-border last:border-0 ${
-                    row.status === "diff" ? "bg-amber-50/60" : ""
-                  }`}
-                >
-                  <td className="px-4 py-2.5">
-                    <div className="font-medium">{row.label}</div>
-                    {row.note && <div className="mt-0.5 text-[11px] text-muted">{row.note}</div>}
-                  </td>
-                  <td className="break-all px-4 py-2.5">{compareValue(row.easy)}</td>
-                  <td className="break-all px-4 py-2.5">{compareValue(row.meta)}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    <span className={`badge ${COMPARE_BADGES[row.status]}`}>
-                      {compareLabel(row.status)}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {data && (
-        <details className="card p-5">
-          <summary className="cursor-pointer text-sm font-semibold">Ver JSON crudo</summary>
-          <pre className="mt-3 max-h-96 overflow-auto rounded-lg bg-surface-2 p-3 text-xs">
-            {JSON.stringify({ easy: data.easy, meta: data.meta, errors: data.errors }, null, 2)}
-          </pre>
-        </details>
-      )}
+    </div>}
     </div>
   );
 }
@@ -765,7 +633,7 @@ function Webhook({
   const [inboundSecret, setInboundSecret] = useState("");
 
   useEffect(() => {
-    if (conn.provider === "openbsp") return;
+    if (!conn.canEditWebhook) return;
     getJson(`/api/connections/${conn.id}/inbound`)
       .then((j) => {
         setInboundMode(j.mode || "direct");
@@ -773,7 +641,7 @@ function Webhook({
         setHasInboundSecret(!!j.hasSecret);
       })
       .catch(() => {});
-  }, [conn.id, conn.provider]);
+  }, [conn.id, conn.canEditWebhook]);
 
   async function post(body: Record<string, unknown>) {
     const j = await getJson(`/api/connections/${conn.id}/webhook`, {
@@ -887,21 +755,21 @@ function Webhook({
     }
   }
 
-  if (readOnly || conn.provider === "openbsp") {
+  if (readOnly || !conn.canEditWebhook) {
     return (
       <div className="card p-5">
         <h2 className="font-semibold">Webhook</h2>
         <p className="mt-1 text-xs text-muted">
-          {conn.provider === "openbsp"
-            ? "OpenBSP configuró el webhook al conectar con el token de onboarding. Para cambiarlo, usa Reconectar."
+          {!conn.canEditWebhook
+            ? "El webhook se configura durante el registro. Para cambiarlo, usa Reconectar."
             : "Modo lectura: solo el cliente dueño de la conexión puede cambiar el webhook o el modo de entrada."}
         </p>
         <div className="mt-2">
           <Row label="Webhook" value={conn.webhookUrl || "sin definir"} />
           <Row label="Secreto cx_secret" value={hasSecret ? "configurado" : "sin configurar"} />
-          {conn.provider !== "openbsp" && <Row label="Inbound" value={inboundMode} />}
+          {conn.canEditWebhook && <Row label="Inbound" value={inboundMode} />}
         </div>
-        {conn.provider === "openbsp" && !readOnly && (
+        {!conn.canEditWebhook && !readOnly && (
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <button onClick={test} disabled={!!busy || !conn.webhookUrl} className="btn-ghost">
               {busy === "test" ? "Probando…" : "Probar webhook"}
@@ -974,8 +842,7 @@ function Webhook({
             )}
           </div>
           <p className="mt-3 text-xs text-muted">
-            El secreto se añade como <code>?cx_secret=…</code> a la URL. EasyCoexistence no ofrece API de
-            entregas: solo podemos hacer un ping. Meta firma con el secreto de EasyCoexistence.
+            El secreto se añade como <code>?cx_secret=…</code> a la URL. La prueba comprueba que el endpoint responda al desafío del webhook.
           </p>
         </div>
       </div>
@@ -987,7 +854,7 @@ function Webhook({
             <label className="label">Modo</label>
             <select className="input" value={inboundMode} onChange={(e) => setInboundMode(e.target.value)}>
               <option value="direct">Directo (Meta entrega a tu URL)</option>
-              <option value="managed">Gestionado (EasyCoexistence reenvía)</option>
+              <option value="managed">Gestionado (reenvío)</option>
             </select>
           </div>
           {inboundMode === "managed" && (

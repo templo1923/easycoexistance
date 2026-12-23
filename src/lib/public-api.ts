@@ -5,10 +5,7 @@ export function serializeConnection(conn: Connection) {
     id: conn.id,
     externalRef: conn.externalRef,
     tenantId: conn.tenantId,
-    provider: conn.provider || "easy",
     connectionType: conn.connectionType,
-    openbspAddress: conn.openbspAddress,
-    openbspService: conn.openbspService,
     phone: conn.phone,
     displayName: conn.displayName,
     wabaId: conn.wabaId,
@@ -35,4 +32,10 @@ export function serializeTenant(tenant: Tenant) {
     externalRef: tenant.externalRef,
     createdAt: tenant.createdAt,
   };
+}
+
+export function serializeConnectionEvent<T extends { type: string; summary: string | null }>(event: T) {
+  const type = event.type.replace(/^openbsp\.account\./, "connection.account.");
+  const summary = event.summary?.replace(/\b(?:[\w-]+\.)*(?:openbsp\.dev|easycoexistence\.com)\b|\b(?:OpenBSP|EasyCoexistence)\b/gi, "WhatsApp");
+  return { ...event, type, summary: summary ?? null };
 }

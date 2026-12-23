@@ -136,17 +136,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
         pending: false,
         expired: false,
         connectionId: existing?.id ?? link.connectionId,
-        provider: link.provider,
       });
     }
 
     if (link.provider !== "openbsp") {
-      return ok({ pending: true, expired: false, connectionId: null, provider: link.provider });
+      return ok({ pending: true, expired: false, connectionId: null });
     }
 
     const url = new URL(req.url);
     const sessionId = url.searchParams.get("session") || link.pendingSessionId;
-    if (!sessionId) return ok({ pending: true, expired: false, connectionId: null, provider: "openbsp" });
+    if (!sessionId) return ok({ pending: true, expired: false, connectionId: null });
     const status = await getOpenBspConnectStatus({
       sessionId,
       onboardingLinkId: link.id,
@@ -156,7 +155,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
       pending: status.pending,
       expired: status.expired,
       connectionId: status.connectionId,
-      provider: "openbsp",
     });
   } catch (e) {
     return handleError(e);

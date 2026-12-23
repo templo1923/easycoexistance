@@ -19,11 +19,14 @@ export function makeExternalRef(accountId: string) {
   return `${externalRefPrefix(accountId)}${suffix}`;
 }
 
-export function publicConnection(conn: any) {
-  const { webhookVerifyTokenEnc, webhookSecretEnc, inboundForwardSecretEnc, ...rest } = conn;
+export function publicConnection(conn: Connection) {
+  const {
+    webhookVerifyTokenEnc, webhookSecretEnc, inboundForwardSecretEnc,
+    provider, easyConnectionId, openbspAddress, openbspService, ...rest
+  } = conn;
   return {
     ...rest,
-    provider: conn.provider || "easy",
+    canEditWebhook: provider !== "openbsp",
     hasWebhookSecret: !!webhookSecretEnc,
     hasInboundSecret: !!inboundForwardSecretEnc,
   };

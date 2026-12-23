@@ -1,4 +1,5 @@
 import { and, desc, eq, type SQL } from "drizzle-orm";
+import { serializeConnectionEvent } from "@/lib/public-api";
 import { handleError, ok } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { connectionEvents, connections } from "@/lib/db/schema";
@@ -33,7 +34,6 @@ export async function GET(req: Request) {
         id: connectionEvents.id,
         connectionId: connectionEvents.connectionId,
         type: connectionEvents.type,
-        source: connectionEvents.source,
         summary: connectionEvents.summary,
         occurredAt: connectionEvents.occurredAt,
       })
@@ -43,7 +43,7 @@ export async function GET(req: Request) {
       .orderBy(desc(connectionEvents.occurredAt))
       .limit(limit);
 
-    return ok({ data: rows, meta: { total: rows.length } });
+    return ok({ data: rows.map(serializeConnectionEvent), meta: { total: rows.length } });
   } catch (e) {
     return handleError(e);
   }
