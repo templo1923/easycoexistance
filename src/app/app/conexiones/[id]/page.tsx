@@ -355,9 +355,22 @@ const HEALTH_ENTITIES: Record<string, string> = {
 };
 
 const HEALTH_ACTIONS: Record<number, string> = {
-  141006: "Revisa el método de pago de la cuenta de WhatsApp.",
-  141010: "Revisa la verificación del negocio en Meta.",
+  141006: "El método de pago bloquea las conversaciones iniciadas por el negocio. Agrega o corrige el método de pago.",
+  141010: "El negocio aún no está verificado. Completa la verificación en Meta.",
   141002: "Revisa el estado de aprobación de la plantilla.",
+};
+
+const PAYMENT_LABELS = {
+  blocked: "Meta reporta un problema con el método de pago (#141006).",
+  associated: "Meta confirma un método de pago asociado.",
+  missing: "Meta no devolvió un método de pago asociado.",
+  unknown: "Meta no permitió confirmar el método de pago.",
+};
+
+const NUMBER_IN_ACCOUNT_LABELS = {
+  confirmed: "Meta confirma que el número pertenece a esta cuenta.",
+  mismatch: "El número no coincide con esta cuenta de WhatsApp. Revisa los identificadores.",
+  unknown: "Meta no permitió confirmar la asociación del número.",
 };
 
 function Salud({ conn }: { conn: Conn }) {
@@ -385,11 +398,15 @@ function Salud({ conn }: { conn: Conn }) {
   const phone = data?.phone;
   const waba = data?.waba;
   const profile = data?.profile;
+  const diagnosis = data?.diagnosis;
   const errors = [phone?.error, waba?.error, profile?.error]
     .filter((error): error is string => typeof error === "string");
   const sending: SendingHealth | undefined = phone?.health_status;
   const state = sending?.can_send_message && SENDING_STATES[sending.can_send_message];
   const entities = Array.isArray(sending?.entities) ? sending.entities : [];
+  const detectedType = typeof phone?.is_on_biz_app === "boolean"
+    ? (phone.is_on_biz_app ? "Coexistencia" : "Dedicado")
+    : null;
 
   return (
     <div className="space-y-4">
@@ -415,6 +432,12 @@ function Salud({ conn }: { conn: Conn }) {
                 Calidad {qualityLabel(phone?.quality_rating)}
               </span>
             </div>
+            {diagnosis && (
+              <div className="mt-3">
+                <Row label="Método de pago" value={PAYMENT_LABELS[diagnosis.payment]} />
+                <Row label="Número en la cuenta" value={NUMBER_IN_ACCOUNT_LABELS[diagnosis.numberInAccount]} />
+              </div>
+            )}
             {entities.map((entity, index) => {
               const label = entity.entity_type && HEALTH_ENTITIES[entity.entity_type];
               if (!label) return null;
@@ -457,10 +480,11 @@ function Salud({ conn }: { conn: Conn }) {
           <Row label="Estado" value={phone?.status} />
           <Row label="Calidad" value={qualityLabel(phone?.quality_rating)} />
           <Row label="Nombre verificado" value={phone?.verified_name} />
-          <Row label="name_status" value={phone?.name_status} />
+          <Row label="Estado del nombre" value={phone?.name_status} />
           <Row label="Verificación de código" value={phone?.code_verification_status} />
-          <Row label="platform_type" value={phone?.platform_type} />
-          <Row label="account_mode" value={phone?.account_mode} />
+          <Row label="Plataforma" value={phone?.platform_type} />
+          <Row label="Modo de la cuenta" value={phone?.account_mode} />
+          <Row label="Tipo detectado por Meta" value={detectedType} />
           <Row label="Límite del número" value={tierLabel(phone?.messaging_limit_tier)} />
           <Row label="Throughput" value={phone?.throughput?.level} />
           <Row label="PIN activo" value={phone?.is_pin_enabled == null ? null : phone?.is_pin_enabled ? "Sí" : "No"} />
@@ -476,15 +500,18 @@ function Salud({ conn }: { conn: Conn }) {
           <Row label="Moneda" value={waba?.currency} />
           <Row label="Zona horaria" value={waba?.timezone_id} />
           <Row label="Namespace de plantillas" value={waba?.message_template_namespace} />
-          <Row label="Límite de mensajería" value={waba?.whatsapp_business_manager_messaging_limit} />
+          <Row label="Límite de mensajería" value={typeof waba?.whatsapp_business_manager_messaging_limit === "string"
+            ? tierLabel(waba.whatsapp_business_manager_messaging_limit)
+            : waba?.whatsapp_business_manager_messaging_limit} />
           <Row label="Revisión de cuenta" value={waba?.account_review_status} />
           <Row label="Verificación de empresa" value={waba?.business_verification_status} />
-          <Row label="ownership_type" value={waba?.ownership_type} />
+          <Row label="Propiedad de la cuenta" value={waba?.ownership_type} />
         </div>
         <h3 className="mt-4 font-semibold">Perfil del negocio</h3>
         <div className="mt-2">
-          <Row label="about" value={String(profile?.about ?? "") || null} />
+          <Row label="Información" value={String(profile?.about ?? "") || null} />
           <Row label="Descripción" value={String(profile?.description ?? "") || null} />
+          <Row label="Dirección" value={String(profile?.address ?? "") || null} />
           <Row label="Email" value={String(profile?.email ?? "") || null} />
           <Row label="Sitio web" value={Array.isArray(profile?.websites) ? profile.websites.join(", ") : null} />
           <Row label="Categoría" value={String(profile?.vertical ?? "") || null} />

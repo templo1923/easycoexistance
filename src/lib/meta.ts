@@ -37,6 +37,7 @@ export const PHONE_FIELDS = [
   "code_verification_status",
   "platform_type",
   "account_mode",
+  "is_on_biz_app",
   "is_pin_enabled",
   "is_official_business_account",
   "messaging_limit_tier",
@@ -97,7 +98,7 @@ async function metaGetFieldsWithFallback<T>(
   let lastError: unknown;
   for (const fields of fieldSets) {
     try {
-      return await metaGet<T>(base, token, path, { fields });
+      return await metaGet<T>(base, token, path, fields ? { fields } : undefined);
     } catch (e) {
       lastError = e;
       if (!(e instanceof MetaError) || e.status !== 400) throw e;
@@ -111,11 +112,47 @@ export type SendingStatus = "AVAILABLE" | "LIMITED" | "BLOCKED";
 export type SendingHealth = {
   can_send_message?: SendingStatus;
   entities?: {
+    id?: string;
     entity_type?: string;
     can_send_message?: SendingStatus;
     errors?: { error_code?: number }[];
   }[];
 };
+
+type MetaSendingHealth = Omit<SendingHealth, "entities"> & {
+  entities?: {
+    id?: string;
+    entity_type?: string;
+    can_send_message?: SendingStatus;
+    errors?: { error_code?: number; error_description?: string; possible_solution?: string }[];
+  }[];
+};
+
+function summarizeSending(health?: MetaSendingHealth) {
+  const entities = Array.isArray(health?.entities) ? health.entities : [];
+  let paymentBlocked = false;
+  const safeEntities = entities.map((entity) => {
+    const errors = Array.isArray(entity.errors) ? entity.errors : [];
+    const visibleErrors = errors
+      .filter((error) => error.error_code !== 138024 && error.error_code !== 138025 &&
+        !/\bSIP\b/i.test(`${error.error_description ?? ""} ${error.possible_solution ?? ""}`))
+      .map((error) => {
+        if (error.error_code === 141006 || /payment method/i.test(error.error_description ?? "")) {
+          paymentBlocked = true;
+          return { error_code: 141006 };
+        }
+        return { error_code: error.error_code };
+      });
+    return {
+      id: ["PHONE_NUMBER", "WABA"].includes(entity.entity_type ?? "") ? entity.id : undefined,
+      entity_type: entity.entity_type,
+      can_send_message: entity.can_send_message,
+      errors: visibleErrors,
+    };
+  });
+  const sending = health ? { can_send_message: health.can_send_message, entities: safeEntities } : undefined;
+  return { sending, paymentBlocked };
+}
 
 export type PhoneHealth = {
   id: string;
@@ -127,6 +164,7 @@ export type PhoneHealth = {
   code_verification_status?: string;
   platform_type?: string;
   account_mode?: string;
+  is_on_biz_app?: boolean;
   is_pin_enabled?: boolean;
   is_official_business_account?: boolean;
   messaging_limit_tier?: string;
@@ -163,10 +201,15 @@ export async function getHealth(base: string, token: string, phoneNumberId: stri
   waba: Partial<WabaHealth> & { error?: string };
   profile: Record<string, unknown>;
   blocked: { data?: unknown[]; error?: string };
+  diagnosis: {
+    payment: "blocked" | "associated" | "missing" | "unknown";
+    numberInAccount: "confirmed" | "mismatch" | "unknown";
+  };
 }> {
-  const [phone, waba, profile, blocked, sending, messagingLimit] = await Promise.allSettled([
+  const [phone, waba, profile, blocked, sending, messagingLimit, funding, numbers] = await Promise.allSettled([
     metaGetFieldsWithFallback<PhoneHealth>(base, token, `/${phoneNumberId}`, [
       PHONE_FIELDS,
+      PHONE_FIELDS.split(",").filter((field) => field !== "is_on_biz_app").join(","),
       PHONE_FIELDS_FALLBACK,
       "id,display_phone_number,verified_name,quality_rating",
     ]),
@@ -175,19 +218,49 @@ export async function getHealth(base: string, token: string, phoneNumberId: stri
       WABA_FIELDS_FALLBACK,
       WABA_FIELDS_MINIMAL,
     ]),
-    metaGet<Record<string, unknown>>(base, token, `/${phoneNumberId}/whatsapp_business_profile`, {
-      fields: "about,address,description,email,profile_picture_url,websites,vertical",
-    }),
+    metaGetFieldsWithFallback<Record<string, unknown>>(base, token, `/${phoneNumberId}/whatsapp_business_profile`, [
+      "about,address,description,email,profile_picture_url,websites,vertical",
+      "",
+    ]),
     metaGet<{ data?: unknown[] }>(base, token, `/${phoneNumberId}/block_users`, { fields: "id,wa_id" }),
-    metaGet<{ health_status?: SendingHealth }>(base, token, `/${phoneNumberId}`, { fields: "health_status" }),
+    metaGet<{ id?: string; health_status?: MetaSendingHealth }>(base, token, `/${phoneNumberId}`, { fields: "id,health_status" }),
     metaGet<Pick<WabaHealth, "whatsapp_business_manager_messaging_limit">>(
       base, token, `/${wabaId}`, { fields: "whatsapp_business_manager_messaging_limit" }
     ),
+    metaGet<{ id?: string; primary_funding_id?: string | number }>(base, token, `/${wabaId}`, {
+      fields: "id,primary_funding_id",
+    }),
+    metaGet<{ data?: { id?: string }[]; paging?: { next?: string } }>(base, token, `/${wabaId}/phone_numbers`, {
+      fields: "id",
+      limit: "100",
+    }),
   ]);
+  const { sending: sendingHealth, paymentBlocked } = summarizeSending(
+    sending.status === "fulfilled" && sending.value.id === phoneNumberId ? sending.value.health_status : undefined
+  );
+  const fundingInfo = funding.status === "fulfilled" && funding.value.id === wabaId ? funding.value : null;
+  const fundingId = fundingInfo?.primary_funding_id;
+  const hasFunding = typeof fundingId === "string" ? Boolean(fundingId.trim()) : Number.isFinite(fundingId);
+  const healthAccountId = sendingHealth?.entities.find((entity) => entity.entity_type === "WABA")?.id;
+  const phoneList = numbers.status === "fulfilled" ? numbers.value : null;
+  let numberInAccount: "confirmed" | "mismatch" | "unknown" = "unknown";
+  if (healthAccountId && healthAccountId !== wabaId) {
+    numberInAccount = "mismatch";
+  } else if (Array.isArray(phoneList?.data)) {
+    if (phoneList.data.some((number) => number.id === phoneNumberId)) numberInAccount = "confirmed";
+    else if (!phoneList.paging?.next && phoneList.data.every((number) => number.id)) numberInAccount = "mismatch";
+  } else if (healthAccountId === wabaId) {
+    numberInAccount = "confirmed";
+  }
+
   return {
+    diagnosis: {
+      payment: paymentBlocked ? "blocked" : fundingInfo ? (hasFunding ? "associated" : "missing") : "unknown",
+      numberInAccount,
+    },
     phone: {
       ...(phone.status === "fulfilled" ? phone.value : { error: "No se pudieron consultar los datos del número." }),
-      health_status: sending.status === "fulfilled" ? sending.value.health_status : undefined,
+      health_status: sendingHealth,
     },
     waba: {
       ...(waba.status === "fulfilled" ? waba.value : { error: "No se pudieron consultar los datos de la cuenta de WhatsApp." }),
