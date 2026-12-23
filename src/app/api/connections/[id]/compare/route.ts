@@ -151,7 +151,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       easy: easyPublic,
       meta,
       metaAvailable,
-      comparison: buildComparison(easyPublic, meta, metaAvailable),
+      comparison: buildComparison(easyPublic, meta, metaAvailable, isOpenBsp ? "openbsp" : "easy"),
       errors,
     });
   } catch (e) {

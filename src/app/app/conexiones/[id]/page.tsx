@@ -382,9 +382,22 @@ function Salud({ conn }: { conn: Conn }) {
 
   const phone = data?.phone || {};
   const waba = data?.waba || {};
-  const profile = data?.profile || {};
+  const rawProfile = data?.profile || {};
+  const profile = Array.isArray(rawProfile.data) ? rawProfile.data[0] || {} : rawProfile;
+  const errors = [phone.error, waba.error, profile.error].filter(Boolean);
 
   return (
+    <div className="space-y-4">
+      {errors.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <div className="font-semibold">Meta respondió con observaciones</div>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-xs">
+            {errors.map((e: string, i: number) => (
+              <li key={i}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="card p-5">
         <h2 className="font-semibold">Número (Meta)</h2>
@@ -402,7 +415,6 @@ function Salud({ conn }: { conn: Conn }) {
           <Row label="Cuenta oficial" value={phone.is_official_business_account ? "Sí" : "No"} />
           <Row label="Puede enviar" value={phone.health_status?.can_send_message} />
           <Row label="Onboarding" value={formatDate(phone.last_onboarded_time)} />
-          <Row label="Portafolio" value={phone.owner_business_info?.name} />
         </div>
       </div>
 
@@ -416,6 +428,8 @@ function Salud({ conn }: { conn: Conn }) {
           <Row label="Revisión de cuenta" value={waba.account_review_status} />
           <Row label="Verificación de empresa" value={waba.business_verification_status} />
           <Row label="ownership_type" value={waba.ownership_type} />
+          <Row label="Negocio" value={waba.on_behalf_of_business_info?.name} />
+          <Row label="ID del negocio" value={waba.on_behalf_of_business_info?.id} />
         </div>
         <h3 className="mt-4 font-semibold">Perfil del negocio</h3>
         <div className="mt-2">
@@ -426,6 +440,7 @@ function Salud({ conn }: { conn: Conn }) {
           <Row label="Categoría" value={profile.vertical} />
         </div>
       </div>
+    </div>
     </div>
   );
 }
@@ -492,6 +507,8 @@ function Validacion({ conn }: { conn: Conn }) {
   const isOpenBsp = conn.provider === "openbsp";
   const providerLabel = isOpenBsp ? "OpenBSP" : "EasyCoexistence";
   const providerShort = isOpenBsp ? "OpenBSP" : "Easy";
+  const compareLabel = (status: CompareStatus) =>
+    status === "easy_only" ? `Solo ${providerShort}` : COMPARE_LABELS[status];
 
   return (
     <div className="space-y-4">
@@ -588,7 +605,7 @@ function Validacion({ conn }: { conn: Conn }) {
                   <td className="break-all px-4 py-2.5">{compareValue(row.meta)}</td>
                   <td className="px-4 py-2.5 text-right">
                     <span className={`badge ${COMPARE_BADGES[row.status]}`}>
-                      {COMPARE_LABELS[row.status]}
+                      {compareLabel(row.status)}
                     </span>
                   </td>
                 </tr>
@@ -624,7 +641,11 @@ function PlantillasTab({ id, readOnly }: { id: string; readOnly: boolean }) {
           a.name === b.name ? a.language.localeCompare(b.language) : a.name.localeCompare(b.name)
         )
       );
-      setMsg(j.synced ? "" : "Mostrando cache: no se pudo sincronizar con Meta.");
+      setMsg(
+        j.synced
+          ? ""
+          : `Mostrando cache: ${j.error || "no se pudo sincronizar con Meta."}`
+      );
     } catch (e) {
       setMsg((e as Error).message);
     }

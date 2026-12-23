@@ -86,13 +86,42 @@ function makeRow(
   return { key, label, easy, meta, status, note: options.note };
 }
 
-export function buildComparison(easy: any, meta: any, metaAvailable: boolean): CompareRow[] {
+export type CompareProvider = "easy" | "openbsp";
+
+export function buildComparison(
+  easy: any,
+  meta: any,
+  metaAvailable: boolean,
+  provider: CompareProvider = "easy"
+): CompareRow[] {
   const e = easy || {};
+  const isOpenBsp = provider === "openbsp";
+  const providerFull = isOpenBsp ? "OpenBSP" : "EasyCoexistence";
   const phone = meta?.phone || {};
   const waba = meta?.waba || {};
-  const profile = meta?.profile || {};
+  const rawProfile = meta?.profile;
+  const profile =
+    rawProfile && Array.isArray(rawProfile.data)
+      ? rawProfile.data[0] || {}
+      : rawProfile || {};
   const blocked = meta?.blocked?.data;
   const apps = meta?.subscribed_apps?.data;
+
+  const providerRows = isOpenBsp
+    ? [
+        makeRow("easy_connection_id", "Address (OpenBSP)", e.id, null, { easyOnly: true }),
+        makeRow("external_ref", "External ref", e.external_ref, null, { easyOnly: true }),
+        makeRow("webhook", "Webhook (OpenBSP)", e.webhook_url, null, { easyOnly: true }),
+      ]
+    : [
+        makeRow("easy_connection_id", "Connection ID (Easy)", e.id, null, { easyOnly: true }),
+        makeRow("external_ref", "External ref", e.external_ref, null, { easyOnly: true }),
+        makeRow("webhook", "Webhook (Easy)", e.webhook_url, null, { easyOnly: true }),
+        makeRow("inbound", "Inbound (Easy)", e.inbound_mode, null, { easyOnly: true }),
+        makeRow("block_code", "Código de bloqueo (Easy)", e.sending_block_code, null, {
+          easyOnly: true,
+        }),
+      ];
 
   return [
     makeRow("phone", "Número", e.phone, phone.display_phone_number, {
@@ -130,16 +159,10 @@ export function buildComparison(easy: any, meta: any, metaAvailable: boolean): C
     makeRow("token", "Token válido", e.token_ready, metaAvailable ? true : null, {
       normalize: normBool,
       metaAvailable,
-      note: "Meta solo responde si el token de Easy es válido.",
+      note: `Meta solo responde si el token entregado por ${providerFull} es válido.`,
     }),
 
-    makeRow("easy_connection_id", "Connection ID (Easy)", e.id, null, { easyOnly: true }),
-    makeRow("external_ref", "External ref", e.external_ref, null, { easyOnly: true }),
-    makeRow("webhook", "Webhook (Easy)", e.webhook_url, null, { easyOnly: true }),
-    makeRow("inbound", "Inbound (Easy)", e.inbound_mode, null, { easyOnly: true }),
-    makeRow("block_code", "Código de bloqueo (Easy)", e.sending_block_code, null, {
-      easyOnly: true,
-    }),
+    ...providerRows,
 
     makeRow("meta_name_status", "name_status (Meta)", null, phone.name_status, {
       metaAvailable,
@@ -173,7 +196,7 @@ export function buildComparison(easy: any, meta: any, metaAvailable: boolean): C
       metaAvailable,
       metaOnly: true,
     }),
-    makeRow("meta_portfolio", "Portafolio (Meta)", null, phone.owner_business_info?.name, {
+    makeRow("meta_portfolio", "Negocio (Meta)", null, waba.on_behalf_of_business_info?.name, {
       metaAvailable,
       metaOnly: true,
     }),

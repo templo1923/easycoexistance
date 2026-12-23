@@ -41,7 +41,17 @@ export const PHONE_FIELDS = [
   "throughput",
   "health_status",
   "last_onboarded_time",
-  "owner_business_info",
+].join(",");
+
+const PHONE_FIELDS_FALLBACK = [
+  "id",
+  "display_phone_number",
+  "verified_name",
+  "status",
+  "quality_rating",
+  "messaging_limit_tier",
+  "throughput",
+  "health_status",
 ].join(",");
 
 export const WABA_FIELDS = [
@@ -53,8 +63,48 @@ export const WABA_FIELDS = [
   "account_review_status",
   "business_verification_status",
   "ownership_type",
-  "primary_funding_id",
+  "on_behalf_of_business_info",
 ].join(",");
+
+const WABA_FIELDS_FALLBACK = [
+  "id",
+  "name",
+  "currency",
+  "timezone_id",
+  "message_template_namespace",
+  "account_review_status",
+  "business_verification_status",
+  "ownership_type",
+].join(",");
+
+const WABA_FIELDS_MINIMAL = [
+  "id",
+  "name",
+  "currency",
+  "timezone_id",
+  "message_template_namespace",
+  "account_review_status",
+].join(",");
+
+// Meta rechaza toda la consulta si un solo campo no está permitido para el
+// token/app (p. ej. tokens de OpenBSP). Reintenta con un set mínimo.
+async function metaGetFieldsWithFallback<T>(
+  base: string,
+  token: string,
+  path: string,
+  fieldSets: string[]
+): Promise<T> {
+  let lastError: unknown;
+  for (const fields of fieldSets) {
+    try {
+      return await metaGet<T>(base, token, path, { fields });
+    } catch (e) {
+      lastError = e;
+      if (!(e instanceof MetaError) || e.status !== 400) throw e;
+    }
+  }
+  throw lastError;
+}
 
 export type PhoneHealth = {
   id: string;
@@ -72,7 +122,6 @@ export type PhoneHealth = {
   throughput?: { level?: string };
   health_status?: { can_send_message?: string; entities?: unknown[] };
   last_onboarded_time?: string;
-  owner_business_info?: { id?: string; name?: string };
 };
 
 export type WabaHealth = {
@@ -84,13 +133,30 @@ export type WabaHealth = {
   account_review_status?: string;
   business_verification_status?: string;
   ownership_type?: string;
-  primary_funding_id?: string;
+  on_behalf_of_business_info?: { id?: string; name?: string; status?: string; type?: string };
 };
+
+function unwrapProfile(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object") return {};
+  const obj = value as Record<string, unknown>;
+  if (Array.isArray(obj.data)) {
+    const first = obj.data[0];
+    return first && typeof first === "object" ? (first as Record<string, unknown>) : {};
+  }
+  return obj;
+}
 
 export async function getHealth(base: string, token: string, phoneNumberId: string, wabaId: string) {
   const [phone, waba, profile, blocked] = await Promise.allSettled([
-    metaGet<PhoneHealth>(base, token, `/${phoneNumberId}`, { fields: PHONE_FIELDS }),
-    metaGet<WabaHealth>(base, token, `/${wabaId}`, { fields: WABA_FIELDS }),
+    metaGetFieldsWithFallback<PhoneHealth>(base, token, `/${phoneNumberId}`, [
+      PHONE_FIELDS,
+      PHONE_FIELDS_FALLBACK,
+    ]),
+    metaGetFieldsWithFallback<WabaHealth>(base, token, `/${wabaId}`, [
+      WABA_FIELDS,
+      WABA_FIELDS_FALLBACK,
+      WABA_FIELDS_MINIMAL,
+    ]),
     metaGet<Record<string, unknown>>(base, token, `/${phoneNumberId}/whatsapp_business_profile`, {
       fields: "about,address,description,email,profile_picture_url,websites,vertical",
     }),
@@ -99,7 +165,10 @@ export async function getHealth(base: string, token: string, phoneNumberId: stri
   return {
     phone: phone.status === "fulfilled" ? phone.value : { error: String(phone.reason?.message || phone.reason) },
     waba: waba.status === "fulfilled" ? waba.value : { error: String(waba.reason?.message || waba.reason) },
-    profile: profile.status === "fulfilled" ? profile.value : { error: String(profile.reason?.message || profile.reason) },
+    profile:
+      profile.status === "fulfilled"
+        ? unwrapProfile(profile.value)
+        : { error: String(profile.reason?.message || profile.reason) },
     blocked: blocked.status === "fulfilled" ? blocked.value : { error: String(blocked.reason?.message || blocked.reason) },
   };
 }
@@ -152,10 +221,25 @@ export async function getConversationAnalytics(
 }
 
 export async function listTemplates(base: string, token: string, wabaId: string) {
-  return metaGet<{ data?: any[] }>(base, token, `/${wabaId}/message_templates`, {
-    fields: "id,name,language,category,status,components,quality_score,rejected_reason,previous_category,parameter_format",
-    limit: "200",
-  });
+  const data: any[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < 50; page += 1) {
+    const res = await metaGet<{ data?: any[]; paging?: { next?: string; cursors?: { after?: string } } }>(
+      base,
+      token,
+      `/${wabaId}/message_templates`,
+      {
+        fields:
+          "id,name,language,category,status,components,quality_score,rejected_reason,previous_category,parameter_format",
+        limit: "200",
+        ...(after ? { after } : {}),
+      }
+    );
+    data.push(...(res.data || []));
+    if (!res.paging?.next || !res.paging.cursors?.after) break;
+    after = res.paging.cursors.after;
+  }
+  return { data };
 }
 
 export async function createTemplate(
