@@ -56,7 +56,7 @@ async function openbspRequest<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     throw new OpenBspError(
-      json?.message || json?.hint || json?.error || `OpenBSP respondió ${res.status}`,
+      json?.message || json?.hint || json?.error || `El servicio respondió ${res.status}`,
       res.status,
       json
     );
@@ -104,7 +104,7 @@ export const openbsp = {
       body: JSON.stringify(payload),
     }).then((json) => {
       const row = Array.isArray(json) ? json[0] : json;
-      if (!row?.id) throw new OpenBspError("OpenBSP no devolvió el token de onboarding", 502);
+      if (!row?.id) throw new OpenBspError("El servicio no devolvió el token de onboarding", 502);
       return row;
     });
   },

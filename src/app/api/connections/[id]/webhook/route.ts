@@ -37,7 +37,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const { conn } = await requireConnection(id, { allowTenant: false });
     if (conn.provider === "openbsp") {
       return fail(
-        "El webhook de OpenBSP se configuró al conectar con el token de onboarding. Para cambiarlo, reconecta la conexión.",
+        "El webhook se configuró al conectar la cuenta. Para cambiarlo, reconecta la conexión.",
         409
       );
     }

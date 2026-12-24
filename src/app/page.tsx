@@ -80,7 +80,7 @@ const compare = [
 
 const faqs = [
   [
-    "¿Coexis es un BSP o reemplaza a Meta?",
+    "¿Coexis reemplaza a Meta?",
     "No. Coexis te ayuda a conectar y monitorear tu número a través de la API oficial de WhatsApp. Tu número sigue siendo de tu negocio.",
   ],
   [
@@ -295,8 +295,8 @@ export default function Landing() {
               <Users className="size-6 text-accent" />
               <h3 className="mt-4 text-lg font-medium">Ofrécelo a tus clientes</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted">
-                Si tienes un CRM, bot o SaaS, conecta los números de tus clientes sin convertirte en BSP
-                ni construir toda la infraestructura de onboarding.
+                Si tienes un CRM, bot o SaaS, conecta los números de tus clientes sin construir toda la
+                infraestructura de onboarding.
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <Link href="/sign-up?redirect_url=/app/desarrolladores" className="btn-primary">

@@ -34,8 +34,15 @@ export function serializeTenant(tenant: Tenant) {
   };
 }
 
+const PROVIDER_MENTIONS =
+  /\b(?:[\w-]+\.)*(?:openbsp\.dev|easycoexistence\.com)\b|\b(?:OpenBSP|EasyCoexistence)\b/gi;
+
 export function serializeConnectionEvent<T extends { type: string; summary: string | null }>(event: T) {
-  const type = event.type.replace(/^openbsp\.account\./, "connection.account.");
-  const summary = event.summary?.replace(/\b(?:[\w-]+\.)*(?:openbsp\.dev|easycoexistence\.com)\b|\b(?:OpenBSP|EasyCoexistence)\b/gi, "WhatsApp");
+  const type = event.type
+    .replace(/^openbsp\.account\./, "connection.account.")
+    .replace(/^openbsp\./, "connection.")
+    .replace(/^easy\./, "connection.")
+    .replace(PROVIDER_MENTIONS, "WhatsApp");
+  const summary = event.summary?.replace(PROVIDER_MENTIONS, "WhatsApp");
   return { ...event, type, summary: summary ?? null };
 }

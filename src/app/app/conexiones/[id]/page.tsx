@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
-import type { getHealth, SendingHealth, SendingStatus } from "@/lib/meta";
+import type { getHealth, HealthCheck, HealthCheckState, SendingHealth, SendingStatus } from "@/lib/meta";
 import {
   qualityColor,
   qualityLabel,
@@ -373,6 +373,22 @@ const NUMBER_IN_ACCOUNT_LABELS = {
   unknown: "Meta no permitió confirmar la asociación del número.",
 };
 
+const CHECK_GROUPS: Array<{ id: HealthCheck["group"]; label: string }> = [
+  { id: "connection", label: "Conexión y número" },
+  { id: "token", label: "Token y permisos" },
+  { id: "webhook", label: "Webhook y suscripción" },
+  { id: "account", label: "Cuenta y negocio" },
+  { id: "health", label: "Salud de envío" },
+];
+
+const CHECK_STATE_STYLES: Record<HealthCheckState, { label: string; color: string }> = {
+  ok: { label: "Correcto", color: "border-emerald-200 bg-emerald-50 text-emerald-800" },
+  review: { label: "Revisar", color: "border-amber-200 bg-amber-50 text-amber-800" },
+  blocked: { label: "Bloqueado", color: "border-red-200 bg-red-50 text-red-800" },
+  unknown: { label: "Sin dato", color: "border-border bg-surface-2 text-muted" },
+  info: { label: "Informativo", color: "border-border bg-surface-2 text-foreground" },
+};
+
 function Salud({ conn }: { conn: Conn }) {
   const [result, setResult] = useState<{ health: Awaited<ReturnType<typeof getHealth>>; fetchedAt: string } | null>(null);
   const [err, setErr] = useState("");
@@ -404,6 +420,7 @@ function Salud({ conn }: { conn: Conn }) {
   const sending: SendingHealth | undefined = phone?.health_status;
   const state = sending?.can_send_message && SENDING_STATES[sending.can_send_message];
   const entities = Array.isArray(sending?.entities) ? sending.entities : [];
+  const checks: HealthCheck[] = Array.isArray(data?.checks) ? data.checks : [];
   const detectedType = typeof phone?.is_on_biz_app === "boolean"
     ? (phone.is_on_biz_app ? "Coexistencia" : "Dedicado")
     : null;
@@ -463,6 +480,55 @@ function Salud({ conn }: { conn: Conn }) {
           </>
         )}
       </div>
+      {result && checks.length > 0 && (
+        <div className="card p-5">
+          <div>
+            <h2 className="font-semibold">Diagnóstico de la conexión</h2>
+            <p className="mt-1 text-xs text-muted">
+              Datos consultados directamente en Meta sobre el número, la cuenta, el token y el webhook.
+            </p>
+          </div>
+          <div className="mt-3 space-y-4">
+            {CHECK_GROUPS.map((group) => {
+              const rows = checks.filter((check) => check.group === group.id);
+              if (!rows.length) return null;
+              return (
+                <div key={group.id}>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
+                    {group.label}
+                  </h3>
+                  <div className="mt-2 space-y-2">
+                    {rows.map((check) => {
+                      const style = CHECK_STATE_STYLES[check.state] || CHECK_STATE_STYLES.unknown;
+                      return (
+                        <div
+                          key={check.id}
+                          className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-surface-2 px-3 py-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-medium">{check.label}</div>
+                            <div className="mt-0.5 text-xs text-muted">{check.detail}</div>
+                          </div>
+                          <span className={`badge shrink-0 ${style.color}`}>{style.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {(data?.token?.note || data?.webhook?.note || data?.subscription?.note) && (
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-muted">
+              {[data?.token?.note, data?.webhook?.note, data?.subscription?.note]
+                .filter(Boolean)
+                .map((note, index) => (
+                  <li key={index}>{note}</li>
+                ))}
+            </ul>
+          )}
+        </div>
+      )}
       {errors.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
           <div className="font-semibold">Meta respondió con observaciones</div>

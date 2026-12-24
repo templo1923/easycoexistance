@@ -14,7 +14,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
     const cred = await getCredentials(conn);
 
-    const health = await getHealth(cred.graph_api_base, cred.access_token, conn.phoneNumberId, conn.wabaId);
+    const health = await getHealth(cred.graph_api_base, cred.access_token, conn.phoneNumberId, conn.wabaId, {
+      expectedWebhookUrl: conn.webhookUrl,
+      connectionType: conn.connectionType,
+    });
     return ok({ health, graphApiBase: cred.graph_api_base, fetchedAt: new Date().toISOString() });
   } catch (e) {
     return handleError(e);

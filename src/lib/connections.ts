@@ -159,17 +159,17 @@ export async function syncConnection(conn: Connection) {
 
   if (conn.provider === "openbsp") {
     if (!conn.openbspAddress) {
-      throw Object.assign(new Error("La conexión OpenBSP no tiene dirección guardada"), { status: 409 });
+      throw Object.assign(new Error("La conexión no tiene una dirección guardada"), { status: 409 });
     }
     const { openbsp } = await import("./openbsp");
     const { processOpenBspAddress } = await import("./openbsp-connect");
     const row = await openbsp.getAddress(conn.openbspAddress, conn.openbspService || "whatsapp");
     if (!row) {
-      throw Object.assign(new Error("La cuenta ya no existe en OpenBSP"), { status: 404 });
+      throw Object.assign(new Error("La cuenta ya no existe"), { status: 404 });
     }
     const result = await processOpenBspAddress(row, {});
     if (result.ignored) {
-      throw Object.assign(new Error("OpenBSP devolvió una cuenta que no corresponde a esta conexión"), {
+      throw Object.assign(new Error("La cuenta devuelta no corresponde a esta conexión"), {
         status: 409,
       });
     }
