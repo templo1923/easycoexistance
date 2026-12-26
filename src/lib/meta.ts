@@ -255,7 +255,7 @@ function summarizeSending(health?: MetaSendingHealth) {
       });
     const additional = additionalInfoText(entity.additional_info);
     return {
-      id: ["PHONE_NUMBER", "WABA"].includes(entity.entity_type ?? "") ? entity.id : undefined,
+      id: entity.id,
       entity_type: entity.entity_type,
       can_send_message: entity.can_send_message,
       errors: visibleErrors,
@@ -286,6 +286,14 @@ export type PhoneHealth = {
   throughput?: { level?: string };
   health_status?: SendingHealth;
   last_onboarded_time?: string;
+  search_visibility?: string;
+  username?: string;
+  country_code?: string;
+  country_dial_code?: string;
+  unified_cert_status?: string;
+  host_platform?: string;
+  certificate_present?: boolean;
+  conversational_automation?: unknown;
 };
 
 export type WabaHealth = {
@@ -305,6 +313,9 @@ export type WabaHealth = {
   primary_funding_id?: string | number;
   primary_business_location?: unknown;
   service_pricing_policy?: unknown;
+  owner_business_info?: unknown;
+  on_behalf_of_business_info?: unknown;
+  owner_business?: { id?: string; name?: string };
   health_status?: SendingHealth;
 };
 
@@ -338,6 +349,9 @@ export type TokenSummary = {
   permissionState: "ok" | "missing" | "unknown";
   granted: string[];
   missing: string[];
+  owner?: { id?: string; name?: string };
+  subscribedApp?: { id?: string; name?: string };
+  debugError?: { status?: number; code?: number; subcode?: number; message?: string };
   note?: string;
 };
 
@@ -353,6 +367,7 @@ export type WebhookSummary = {
   levelsDetail?: Array<{
     source: NonNullable<WebhookSummary["source"]>;
     configured: boolean;
+    url?: string;
     matchesExpected?: boolean;
   }>;
   conflicts?: string[];
@@ -363,12 +378,17 @@ export type SubscriptionSummary = {
   state: "subscribed" | "none" | "unknown";
   appCount: number;
   expectedAppSubscribed?: boolean;
+  apps?: Array<{ id?: string; name?: string; link?: string; overrideCallbackUrl?: string }>;
   note?: string;
 };
 
 export type BusinessSummary = {
+  id?: string;
+  name?: string;
   status?: string;
-  source?: "business" | "waba";
+  source?: "business" | "waba" | "health";
+  ownerBusiness?: { id?: string; name?: string };
+  onBehalfOfBusiness?: { id?: string; name?: string };
   note?: string;
 };
 
@@ -380,12 +400,26 @@ export type TemplatesSummary = {
   languages: string[];
   counts?: Record<string, number>;
   quality?: Record<string, number>;
+  total?: number;
+  approvedTemplates?: Array<{ name?: string; language?: string; category?: string; quality?: string }>;
+  rejectedTemplates?: Array<{ name?: string; language?: string; reason?: string }>;
+  pendingTemplates?: Array<{ name?: string; language?: string; category?: string }>;
   note?: string;
 };
 
 export type ProfileSummary = {
   loaded: boolean;
   fields: string[];
+  values?: {
+    about?: string;
+    address?: string;
+    description?: string;
+    email?: string;
+    vertical?: string;
+    websites?: string[];
+    hasPhoto?: boolean;
+  };
+  missing?: string[];
   note?: string;
 };
 
@@ -496,6 +530,34 @@ function webhookMatches(expected: string | null, value?: string | null) {
   return Boolean(a && b && a === b);
 }
 
+function businessInfo(value: unknown): { id?: string; name?: string } | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const obj = value as Record<string, unknown>;
+  const id = [obj.id, obj.business_id, obj.businessId].find(
+    (item): item is string => typeof item === "string" && item.trim().length > 0
+  );
+  const name = [obj.name, obj.business_name, obj.businessName].find(
+    (item): item is string => typeof item === "string" && item.trim().length > 0
+  );
+  return id || name ? { ...(id ? { id } : {}), ...(name ? { name } : {}) } : undefined;
+}
+
+function businessInfoText(label: string, info?: { id?: string; name?: string }) {
+  if (!info?.id && !info?.name) return "";
+  return `${label}: ${[info.name, info.id ? `ID ${info.id}` : ""].filter(Boolean).join(" · ")}`;
+}
+
+function maskUrl(value?: string | null) {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    const query = [...url.searchParams.keys()].map((key) => `${key}=•••`).join("&");
+    return `${url.origin}${url.pathname}${query ? `?${query}` : ""}`;
+  } catch {
+    return cleanMetaText(value, 180);
+  }
+}
+
 function formatUtcSeconds(seconds: number) {
   return `${new Date(seconds * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
@@ -559,6 +621,12 @@ export async function getHealth(
     subscriptionRes,
     templatesRes,
     debugRes,
+    meRes,
+    wabaMetaRes,
+    phoneExtraRes,
+    wabaOwnerRes,
+    certificateRes,
+    activitiesRes,
   ] = await Promise.allSettled([
     metaGetFieldsWithFallback<PhoneHealth>(base, token, `/${phoneNumberId}`, [
       PHONE_FIELDS,
@@ -593,13 +661,24 @@ export async function getHealth(
     metaGet<{ id?: string; primary_funding_id?: string | number }>(base, token, `/${wabaId}`, {
       fields: "id,primary_funding_id",
     }),
-    metaGet<{
-      data?: { id?: string; display_phone_number?: string; status?: string; quality_rating?: string }[];
+    metaGetFieldsWithFallback<{
+      data?: Array<{
+        id?: string;
+        display_phone_number?: string;
+        verified_name?: string;
+        status?: string;
+        quality_rating?: string;
+        name_status?: string;
+        platform_type?: string;
+        account_mode?: string;
+        is_official_business_account?: boolean;
+        last_onboarded_time?: string;
+      }>;
       paging?: { next?: string };
-    }>(base, token, `/${wabaId}/phone_numbers`, {
-      fields: "id,display_phone_number,status,quality_rating",
-      limit: "100",
-    }),
+    }>(base, token, `/${wabaId}/phone_numbers`, [
+      "id,display_phone_number,verified_name,status,quality_rating,name_status,platform_type,account_mode,is_official_business_account,last_onboarded_time",
+      "id,display_phone_number,verified_name,status,quality_rating",
+    ]),
     metaGet<{ data?: { permission?: string; status?: string }[] }>(base, token, "/me/permissions"),
     metaGet<{
       id?: string;
@@ -619,6 +698,7 @@ export async function getHealth(
     metaGet<{
       data?: Array<{
         id?: string;
+        name?: string;
         status?: string;
         category?: string;
         language?: string;
@@ -628,7 +708,7 @@ export async function getHealth(
       }>;
       paging?: { next?: string };
     }>(base, token, `/${wabaId}/message_templates`, {
-      fields: "id,status,category,language,quality_score,rejected_reason,last_updated_time",
+      fields: "id,name,status,category,language,quality_score,rejected_reason,last_updated_time",
       limit: "200",
     }),
     metaGet<{
@@ -642,6 +722,32 @@ export async function getHealth(
         type?: string;
       };
     }>(base, token, "/debug_token", { input_token: token }),
+    metaGet<{ id?: string; name?: string }>(base, token, "/me", { fields: "id,name" }),
+    metaGet<Partial<WabaHealth>>(base, token, `/${wabaId}`, {
+      fields:
+        "id,name,currency,timezone_id,account_review_status,business_verification_status,ownership_type,status",
+    }),
+    metaGetFieldsWithFallback<Partial<PhoneHealth>>(base, token, `/${phoneNumberId}`, [
+      "id,search_visibility,username,country_code,country_dial_code,unified_cert_status,host_platform,conversational_automation",
+      "id,search_visibility,conversational_automation",
+      "id,search_visibility",
+      "id,username",
+    ]),
+    metaGetFieldsWithFallback<Partial<WabaHealth>>(base, token, `/${wabaId}`, [
+      "id,owner_business_info,on_behalf_of_business_info,owner_business",
+      "id,owner_business_info,on_behalf_of_business_info",
+      "id,owner_business",
+    ]),
+    metaGet<{ id?: string; certificate?: string }>(base, token, `/${phoneNumberId}`, {
+      fields: "id,certificate",
+    }),
+    metaGet<{
+      data?: Array<{ category?: string; event_type?: string; timestamp?: string | number }>;
+      paging?: { next?: string };
+    }>(base, token, `/${wabaId}/activities`, {
+      fields: "id,category,event_type,timestamp",
+      limit: "5",
+    }),
   ]);
 
   const phoneFieldResult = phoneRes.status === "fulfilled" ? phoneRes.value : null;
@@ -674,6 +780,43 @@ export async function getHealth(
           ? "Meta no devolvió los datos de la cuenta de WhatsApp solicitada."
           : "No se pudieron consultar los datos de la cuenta de WhatsApp.",
       };
+
+  if (wabaMetaRes.status === "fulfilled" && wabaMetaRes.value.id === wabaId && wabaReadable) {
+    const meta = wabaMetaRes.value;
+    if (waba.name === undefined) waba.name = meta.name;
+    if (waba.currency === undefined) waba.currency = meta.currency;
+    if (waba.timezone_id === undefined) waba.timezone_id = meta.timezone_id;
+    if (waba.account_review_status === undefined) waba.account_review_status = meta.account_review_status;
+    if (waba.business_verification_status === undefined) {
+      waba.business_verification_status = meta.business_verification_status;
+    }
+    if (waba.ownership_type === undefined) waba.ownership_type = meta.ownership_type;
+    if (waba.status === undefined) waba.status = meta.status;
+  }
+
+  if (phoneExtraRes.status === "fulfilled" && phoneExtraRes.value.value.id === phoneNumberId && phoneReadable) {
+    const extra = phoneExtraRes.value.value;
+    if (phone.search_visibility === undefined) phone.search_visibility = extra.search_visibility;
+    if (phone.username === undefined) phone.username = extra.username;
+    if (phone.country_code === undefined) phone.country_code = extra.country_code;
+    if (phone.country_dial_code === undefined) phone.country_dial_code = extra.country_dial_code;
+    if (phone.unified_cert_status === undefined) phone.unified_cert_status = extra.unified_cert_status;
+    if (phone.host_platform === undefined) phone.host_platform = extra.host_platform;
+    if (phone.conversational_automation === undefined) {
+      phone.conversational_automation = extra.conversational_automation;
+    }
+  }
+  if (certificateRes.status === "fulfilled" && certificateRes.value.id === phoneNumberId && phoneReadable) {
+    phone.certificate_present = Boolean(certificateRes.value.certificate);
+  }
+  if (wabaOwnerRes.status === "fulfilled" && wabaOwnerRes.value.value.id === wabaId && wabaReadable) {
+    const extra = wabaOwnerRes.value.value;
+    if (waba.owner_business_info === undefined) waba.owner_business_info = extra.owner_business_info;
+    if (waba.on_behalf_of_business_info === undefined) {
+      waba.on_behalf_of_business_info = extra.on_behalf_of_business_info;
+    }
+    if (waba.owner_business === undefined) waba.owner_business = extra.owner_business;
+  }
 
   const profileFieldResult = profileRes.status === "fulfilled" ? profileRes.value : null;
   const profile: Record<string, unknown> = profileFieldResult
@@ -717,7 +860,7 @@ export async function getHealth(
 
   const healthAccountId = healthEntities.find((entity) => entity.entity_type === "WABA")?.id;
   const phoneEntity = healthEntities.find((entity) => entity.entity_type === "PHONE_NUMBER");
-  const phoneList = numbersRes.status === "fulfilled" ? numbersRes.value : null;
+  const phoneList = numbersRes.status === "fulfilled" ? numbersRes.value.value : null;
   let numberInAccount: "confirmed" | "mismatch" | "unknown" = "unknown";
   if (healthAccountId && healthAccountId !== wabaId) {
     numberInAccount = "mismatch";
@@ -751,14 +894,23 @@ export async function getHealth(
     : {};
   if (businessId) {
     try {
-      const business = await metaGet<{ id?: string; verification_status?: string }>(
-        base,
-        token,
-        `/${businessId}`,
-        { fields: "id,verification_status" }
-      );
+      let business: { id?: string; name?: string; verification_status?: string };
+      try {
+        business = await metaGet<{ id?: string; name?: string; verification_status?: string }>(base, token, `/${businessId}`, {
+          fields: "id,name,verification_status",
+        });
+      } catch {
+        business = await metaGet<{ id?: string; name?: string; verification_status?: string }>(base, token, `/${businessId}`, {
+          fields: "id,verification_status",
+        });
+      }
       if (business.id === businessId && typeof business.verification_status === "string") {
-        businessSummary = { status: business.verification_status.toLowerCase(), source: "business" };
+        businessSummary = {
+          id: businessId,
+          ...(business.name ? { name: business.name } : {}),
+          status: business.verification_status.toLowerCase(),
+          source: "business",
+        };
       } else {
         businessSummary = {
           ...(wabaBusinessStatus ? { status: wabaBusinessStatus, source: "waba" as const } : {}),
@@ -772,6 +924,28 @@ export async function getHealth(
       };
     }
   }
+
+  const businessHealthNotVerified = healthEntities.some(
+    (entity) =>
+      entity.entity_type === "BUSINESS" &&
+      (entity.errors || []).some((error) => error.error_code === 141010)
+  );
+  if (!businessSummary.status && businessHealthNotVerified) {
+    businessSummary = {
+      status: "not_verified",
+      source: "health",
+      note: "La salud de envío reporta el error 141010: el negocio no ha pasado la verificación.",
+    };
+  }
+
+  const ownerBusiness = businessInfo(waba.owner_business_info) || waba.owner_business;
+  const onBehalfOfBusiness = businessInfo(waba.on_behalf_of_business_info);
+  businessSummary = {
+    ...(businessId ? { id: businessId } : {}),
+    ...businessSummary,
+    ...(ownerBusiness ? { ownerBusiness } : {}),
+    ...(onBehalfOfBusiness ? { onBehalfOfBusiness } : {}),
+  };
 
   const permissionEntries =
     permissionsRes.status === "fulfilled" && Array.isArray(permissionsRes.value?.data)
@@ -807,6 +981,9 @@ export async function getHealth(
     granted,
     missing: [...missingPermissions],
   };
+  if (meRes.status === "fulfilled" && (meRes.value.id || meRes.value.name)) {
+    tokenSummary.owner = { id: meRes.value.id, name: meRes.value.name };
+  }
   let tokenCheck: HealthCheck;
   if (debugData) {
     const isValid = debugData.is_valid === true;
@@ -893,6 +1070,26 @@ export async function getHealth(
           /(invalid|expired|session)/i.test(debugErr.message)));
     tokenSummary.functional = tokenResponds;
     if (tokenRejected) tokenSummary.debug = "invalid";
+    const debugErrorText =
+      debugErr instanceof MetaError
+        ? [
+            debugErr.code ? `código ${debugErr.code}` : "",
+            debugErr.subcode ? `subcódigo ${debugErr.subcode}` : "",
+            cleanMetaText(debugErr.message, 180) || "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "";
+    if (debugErr instanceof MetaError) {
+      tokenSummary.debugError = {
+        status: debugErr.status,
+        ...(debugErr.code ? { code: debugErr.code } : {}),
+        ...(debugErr.subcode ? { subcode: debugErr.subcode } : {}),
+        ...(cleanMetaText(debugErr.message, 180)
+          ? { message: cleanMetaText(debugErr.message, 180) }
+          : {}),
+      };
+    }
     tokenSummary.note = tokenRejected
       ? "Meta rechazó el token. Reconecta el número para generar uno nuevo."
       : tokenResponds
@@ -906,7 +1103,11 @@ export async function getHealth(
       detail: tokenRejected
         ? "Meta rechazó el token. Reconecta el número para generar uno nuevo."
         : tokenResponds
-          ? "Token funcional: responde correctamente a las consultas del número y la cuenta. La caducidad no está confirmada porque Meta no la deja leer sin las credenciales de la app dueña."
+          ? `Funciona para consultar número, cuenta y permisos. Permisos: ${
+              granted.join(", ") || "sin lista"
+            }. Caducidad: no legible con este token; debug_token respondió ${
+              debugErrorText || "error sin detalle"
+            }. Para leerla se necesita el token de la app dueña, no este token de WhatsApp.`
           : debugStatus !== null
             ? "Meta no permite consultar la caducidad con este tipo de credencial."
             : "No se pudo consultar la caducidad del token en Meta.",
@@ -920,7 +1121,7 @@ export async function getHealth(
           group: "token",
           label: "Permisos del token",
           state: "ok",
-          detail: "Meta confirma whatsapp_business_management y whatsapp_business_messaging.",
+          detail: `Permisos concedidos: ${granted.join(", ")}.`,
         }
       : permissionState === "missing"
         ? {
@@ -928,7 +1129,7 @@ export async function getHealth(
             group: "token",
             label: "Permisos del token",
             state: missingPermissions.includes("whatsapp_business_management") ? "blocked" : "review",
-            detail: `Falta el permiso ${missingPermissions.join(" y ")} en la credencial. Revisa los permisos de la app en Meta.`,
+            detail: `Concedidos: ${granted.join(", ") || "ninguno"}. Falta: ${missingPermissions.join(", ")}.`,
           }
         : {
             id: "token_permissions",
@@ -1000,6 +1201,7 @@ export async function getHealth(
     levelsDetail: webhookLevels.map(([source, value]) => ({
       source,
       configured: Boolean(value && value.trim().length > 0),
+      ...(value ? { url: maskUrl(value) } : {}),
       ...(expectedWebhook
         ? { matchesExpected: Boolean(value && webhookMatches(expectedWebhook, value)) }
         : {}),
@@ -1023,6 +1225,21 @@ export async function getHealth(
       : { state: "none", appCount: 0, ...(expectedAppId ? { expectedAppSubscribed: false } : {}) }
     : { state: "unknown", appCount: 0, note: "Meta no devolvió las aplicaciones suscritas a la cuenta." };
 
+  if (subscriptionOk) {
+    subscriptionSummary.apps = subscriptionEntries.map((entry) => ({
+      ...(entry?.id ? { id: entry.id } : {}),
+      ...(entry?.whatsapp_business_api_data?.name
+        ? { name: entry.whatsapp_business_api_data.name }
+        : {}),
+      ...(entry?.whatsapp_business_api_data?.link
+        ? { link: entry.whatsapp_business_api_data.link }
+        : {}),
+      ...(entry?.override_callback_uri
+        ? { overrideCallbackUrl: maskUrl(entry.override_callback_uri) }
+        : {}),
+    }));
+  }
+
   let templatesSummary: TemplatesSummary;
   if (templatesRes.status === "fulfilled" && Array.isArray(templatesRes.value?.data)) {
     const rows = templatesRes.value.data;
@@ -1041,6 +1258,11 @@ export async function getHealth(
     }
     const categories = [...new Set(approvedRows.map((row) => String(row?.category || "").trim()).filter(Boolean))];
     const languages = [...new Set(approvedRows.map((row) => String(row?.language || "").trim()).filter(Boolean))];
+    const qualityOf = (row: (typeof rows)[number]) => {
+      const raw = row?.quality_score;
+      const score = typeof raw === "string" ? raw : raw?.score;
+      return score ? score.toUpperCase() : undefined;
+    };
     templatesSummary = {
       state: approvedRows.length ? "available" : partial ? "unknown" : "none",
       approved: approvedRows.length,
@@ -1049,6 +1271,29 @@ export async function getHealth(
       languages,
       counts,
       quality,
+      total: rows.length,
+      approvedTemplates: approvedRows.slice(0, 20).map((row) => ({
+        ...(row.name ? { name: row.name } : {}),
+        ...(row.language ? { language: row.language } : {}),
+        ...(row.category ? { category: row.category } : {}),
+        ...(qualityOf(row) ? { quality: qualityOf(row) } : {}),
+      })),
+      rejectedTemplates: rows
+        .filter((row) => String(row?.status || "").toUpperCase() === "REJECTED")
+        .slice(0, 20)
+        .map((row) => ({
+          ...(row.name ? { name: row.name } : {}),
+          ...(row.language ? { language: row.language } : {}),
+          ...(row.rejected_reason ? { reason: row.rejected_reason } : {}),
+        })),
+      pendingTemplates: rows
+        .filter((row) => ["PENDING", "IN_APPEAL"].includes(String(row?.status || "").toUpperCase()))
+        .slice(0, 20)
+        .map((row) => ({
+          ...(row.name ? { name: row.name } : {}),
+          ...(row.language ? { language: row.language } : {}),
+          ...(row.category ? { category: row.category } : {}),
+        })),
       ...(approvedRows.length
         ? {}
         : {
@@ -1066,6 +1311,10 @@ export async function getHealth(
       languages: [],
       counts: {},
       quality: {},
+      total: 0,
+      approvedTemplates: [],
+      rejectedTemplates: [],
+      pendingTemplates: [],
       note: "No se pudieron consultar las plantillas de la cuenta.",
     };
   }
@@ -1090,10 +1339,40 @@ export async function getHealth(
       if (has(profileUnwrapped[key])) profileFields.push(label);
     }
   }
+  const profileText = (key: string) => {
+    const value = profileUnwrapped?.[key];
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  };
+  const profileWebsites = Array.isArray(profileUnwrapped?.websites)
+    ? profileUnwrapped.websites.filter(
+        (item): item is string => typeof item === "string" && item.trim().length > 0
+      )
+    : [];
+  const profileMissing = [
+    ["descripción corta", profileText("about")],
+    ["dirección", profileText("address")],
+    ["descripción", profileText("description")],
+    ["correo", profileText("email")],
+    ["foto", profileText("profile_picture_url")],
+    ["categoría", profileText("vertical")],
+    ["sitios web", profileWebsites.length ? profileWebsites.join(", ") : undefined],
+  ]
+    .filter(([, value]) => !value)
+    .map(([label]) => label as string);
   const profileSummary: ProfileSummary = profileUnwrapped
     ? {
         loaded: true,
         fields: profileFields,
+        values: {
+          ...(profileText("about") ? { about: profileText("about") } : {}),
+          ...(profileText("address") ? { address: profileText("address") } : {}),
+          ...(profileText("description") ? { description: profileText("description") } : {}),
+          ...(profileText("email") ? { email: profileText("email") } : {}),
+          ...(profileText("vertical") ? { vertical: profileText("vertical") } : {}),
+          ...(profileWebsites.length ? { websites: profileWebsites } : {}),
+          hasPhoto: Boolean(profileText("profile_picture_url")),
+        },
+        missing: profileMissing,
         ...(profileFields.length ? {} : { note: "Meta no devolvió datos cargados en el perfil." }),
       }
     : { loaded: false, fields: [], note: "No se pudo consultar el perfil del negocio." };
@@ -1119,15 +1398,15 @@ export async function getHealth(
 
   const checks: HealthCheck[] = [];
 
-  checks.push({
-    id: "phone_access",
-    group: "connection",
-    label: "Acceso del token al número",
-    state: phoneReadable ? "ok" : "review",
-    detail: phoneReadable
-      ? "Meta devolvió el número consultado."
-      : phone.error || "Meta no devolvió el número solicitado.",
-  });
+  if (!phoneReadable) {
+    checks.push({
+      id: "phone_access",
+      group: "connection",
+      label: "Acceso del token al número",
+      state: "review",
+      detail: phone.error || "Meta no devolvió el número solicitado.",
+    });
+  }
 
   const phoneStatus = typeof phone.status === "string" ? phone.status.toUpperCase() : "";
   checks.push({
@@ -1143,24 +1422,33 @@ export async function getHealth(
             ? "review"
             : "unknown",
     detail: phoneStatus
-      ? BLOCKED_PHONE_STATUSES.includes(phoneStatus)
-        ? `Meta informa el estado ${phoneStatus}. Revisa el número en WhatsApp Manager.`
-        : `Meta informa el estado ${phoneStatus}.`
-      : "Meta no devolvió el estado del número.",
+      ? [
+          phone.display_phone_number || phoneNumberId,
+          phone.verified_name || "",
+          `Phone Number ID ${phoneNumberId}`,
+          `estado ${phoneStatus}`,
+          phone.last_onboarded_time ? `onboarding ${phone.last_onboarded_time}` : "",
+          BLOCKED_PHONE_STATUSES.includes(phoneStatus) ? "Revisa el número en WhatsApp Manager." : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : `Meta no devolvió el estado del número. Phone Number ID ${phoneNumberId}.`,
   });
 
   const nameStatus = typeof phone.name_status === "string" ? phone.name_status.toUpperCase() : "";
   const newNameStatus = typeof phone.new_name_status === "string" ? phone.new_name_status.toUpperCase() : "";
   if (nameStatus || (newNameStatus && newNameStatus !== "NONE")) {
-    const parts: string[] = [];
+    const parts: string[] = [
+      `Nombre actual: ${phone.verified_name || "sin nombre devuelto por Meta"} · estado ${nameStatus || "sin dato"}.`,
+    ];
     let nameState: HealthCheckState = "info";
     if (nameStatus) {
       if (["APPROVED", "AVAILABLE_WITHOUT_REVIEW"].includes(nameStatus)) {
         nameState = "ok";
         parts.push(
           nameStatus === "APPROVED"
-            ? "Nombre aprobado según Meta."
-            : "Nombre disponible sin revisión según Meta."
+            ? "Meta lo marca aprobado."
+            : "Meta lo marca disponible sin revisión."
         );
       } else if (nameStatus === "DECLINED") {
         nameState = "review";
@@ -1180,6 +1468,13 @@ export async function getHealth(
       parts.push(`Nombre nuevo en revisión: ${newName}${newNameStatus}.`);
       if (["DECLINED", "EXPIRED"].includes(newNameStatus)) nameState = "review";
     }
+    const phoneHealthInfo = (phoneEntity?.additional_info || []).join(" ");
+    if (/nombre para mostrar aún no está aprobado/i.test(phoneHealthInfo)) {
+      parts.push(
+        "Ojo: la salud de envío dice que el nombre aún no está aprobado y por eso limita el nivel. Hay contradicción entre name_status y health_status."
+      );
+      if (nameState === "ok") nameState = "review";
+    }
     checks.push({
       id: "phone_name",
       group: "connection",
@@ -1196,22 +1491,21 @@ export async function getHealth(
       group: "connection",
       label: "Calidad del número",
       state: quality === "GREEN" ? "ok" : ["YELLOW", "RED"].includes(quality) ? "review" : quality ? "info" : "unknown",
-      detail:
-        quality === "GREEN"
-          ? "Meta reporta calidad verde."
-          : quality === "YELLOW"
-            ? "Meta reporta calidad amarilla. Revisa la calidad en WhatsApp Manager."
-            : quality === "RED"
-              ? "Meta reporta calidad roja. Reduce el envío hasta recuperarla."
-              : quality
-                ? `Meta reporta calidad ${quality}.`
-                : "Meta no devolvió la calidad del número.",
+      detail: quality
+        ? `${phone.display_phone_number || phoneNumberId} · calidad ${quality}${
+            quality === "YELLOW"
+              ? ". Revisa la calidad en WhatsApp Manager."
+              : quality === "RED"
+                ? ". Reduce el envío hasta recuperarla."
+                : "."
+          }`
+        : "Meta no devolvió la calidad del número.",
     });
   }
 
   const codeStatus =
     typeof phone.code_verification_status === "string" ? phone.code_verification_status.toUpperCase() : "";
-  if (codeStatus || phoneReadable) {
+  if (codeStatus && codeStatus !== "VERIFIED") {
     checks.push({
       id: "phone_code_verification",
       group: "connection",
@@ -1239,32 +1533,6 @@ export async function getHealth(
 
   const platform = typeof phone.platform_type === "string" ? phone.platform_type.toUpperCase() : "";
   const accountMode = typeof phone.account_mode === "string" ? phone.account_mode.toUpperCase() : "";
-  if (mode !== "unknown" || platform || accountMode || phoneReadable) {
-    const typeParts = [
-      mode === "coexistence" ? "Coexistencia" : mode === "dedicated" ? "Dedicado" : "",
-      platform ? `Plataforma ${platform}` : "",
-      accountMode ? `Modo ${accountMode}` : "",
-    ].filter(Boolean);
-    const platformMismatch = Boolean(platform && platform !== "CLOUD_API");
-    const sandbox = accountMode === "SANDBOX";
-    if (connectionTypeMismatch) {
-      typeParts.push(
-        `No coincide con el tipo registrado en Coexis (${
-          context?.connectionType === "coexistence" ? "Coexistencia" : "Dedicado"
-        }).`
-      );
-    }
-    if (platformMismatch) typeParts.push("La plataforma no es Cloud API.");
-    if (sandbox) typeParts.push("La cuenta está en modo SANDBOX.");
-    checks.push({
-      id: "connection_type",
-      group: "connection",
-      label: "Tipo de conexión",
-      state: connectionTypeMismatch || platformMismatch || sandbox ? "review" : typeParts.length ? "ok" : "unknown",
-      detail: typeParts.length ? `${typeParts.join(" · ")}.` : "Meta no devolvió el tipo de conexión del número.",
-    });
-  }
-
   const capacityTier =
     phone.whatsapp_business_manager_messaging_limit ||
     phone.messaging_limit_tier ||
@@ -1272,27 +1540,101 @@ export async function getHealth(
       ? waba.whatsapp_business_manager_messaging_limit
       : undefined);
   const throughput = typeof phone.throughput?.level === "string" ? phone.throughput.level : undefined;
-  const capacityParts = [
-    capacityTier ? `Límite ${capacityTier}` : "",
-    throughput ? `Throughput ${throughput}` : "",
+  const automation =
+    phone.conversational_automation && typeof phone.conversational_automation === "object"
+      ? (phone.conversational_automation as Record<string, unknown>)
+      : null;
+  const automationCommands = Array.isArray(automation?.commands) ? automation.commands.length : undefined;
+  const numberDataParts = [
+    mode === "coexistence" ? "Tipo: coexistencia" : mode === "dedicated" ? "Tipo: dedicado" : "Tipo: Meta no devolvió is_on_biz_app",
+    platform ? `Plataforma: ${platform}` : "",
+    accountMode ? `Modo: ${accountMode}` : "",
+    codeStatus ? `Código: ${codeStatus}` : "",
+    phone.search_visibility ? `Visibilidad en búsqueda: ${phone.search_visibility}` : "",
+    phone.username ? `Username: ${phone.username}` : "",
+    phone.country_dial_code || phone.country_code
+      ? `País: ${[phone.country_code, phone.country_dial_code].filter(Boolean).join(" ")}`
+      : "",
     typeof phone.is_official_business_account === "boolean"
       ? `Cuenta oficial: ${phone.is_official_business_account ? "sí" : "no"}`
       : "",
-    typeof phone.is_pin_enabled === "boolean" ? `PIN activo: ${phone.is_pin_enabled ? "sí" : "no"}` : "",
+    typeof phone.is_pin_enabled === "boolean" ? `PIN: ${phone.is_pin_enabled ? "activo" : "inactivo"}` : "",
+    capacityTier ? `Límite de mensajería: ${capacityTier}` : "",
+    throughput ? `Throughput: ${throughput}` : "",
+    phone.host_platform ? `Host: ${phone.host_platform}` : "",
+    phone.unified_cert_status ? `Certificado: ${phone.unified_cert_status}` : "",
+    typeof phone.certificate_present === "boolean"
+      ? `Certificado presente: ${phone.certificate_present ? "sí" : "no"}`
+      : "",
+    automationCommands !== undefined ? `Comandos conversacionales: ${automationCommands}` : "",
+    automation?.enable_welcome_message !== undefined
+      ? `Mensaje de bienvenida: ${automation.enable_welcome_message ? "activo" : "inactivo"}`
+      : "",
+    connectionTypeMismatch
+      ? `No coincide con el tipo registrado en Coexis (${
+          context?.connectionType === "coexistence" ? "coexistencia" : "dedicado"
+        })`
+      : "",
+    platform && platform !== "CLOUD_API" ? "La plataforma no es Cloud API" : "",
+    accountMode === "SANDBOX" ? "La cuenta está en modo SANDBOX" : "",
   ].filter(Boolean);
-  if (capacityParts.length) {
-    checks.push({
-      id: "phone_capacity",
-      group: "connection",
-      label: "Capacidad y datos del número",
-      state: "info",
-      detail: `${capacityParts.join(" · ")}.`,
-    });
-  }
+  checks.push({
+    id: "connection_type",
+    group: "connection",
+    label: "Datos del número y tipo de conexión",
+    state:
+      connectionTypeMismatch || (platform && platform !== "CLOUD_API") || accountMode === "SANDBOX"
+        ? "review"
+        : "info",
+    detail: `${numberDataParts.join(" · ")}.`,
+  });
 
+  const firstSubscribedApp = subscriptionSummary.apps?.[0];
+  if (firstSubscribedApp?.id || firstSubscribedApp?.name) {
+    tokenSummary.subscribedApp = {
+      ...(firstSubscribedApp.id ? { id: firstSubscribedApp.id } : {}),
+      ...(firstSubscribedApp.name ? { name: firstSubscribedApp.name } : {}),
+    };
+  }
+  const tokenOwnerText = tokenSummary.owner
+    ? `Dueño según /me: ${[tokenSummary.owner.name, tokenSummary.owner.id ? `ID ${tokenSummary.owner.id}` : ""]
+        .filter(Boolean)
+        .join(" · ")}.`
+    : "";
+  const tokenAppText = tokenSummary.subscribedApp
+    ? `App suscrita a la WABA: ${[
+        tokenSummary.subscribedApp.name,
+        tokenSummary.subscribedApp.id ? `ID ${tokenSummary.subscribedApp.id}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")}.`
+    : "";
+  if (tokenOwnerText || tokenAppText) {
+    tokenCheck = {
+      ...tokenCheck,
+      detail: [tokenCheck.detail, tokenOwnerText, tokenAppText].filter(Boolean).join(" "),
+    };
+  }
   checks.push(permissionCheck, tokenCheck);
 
-  const webhookSourceLabel = webhookSummary.source ? WEBHOOK_SOURCE_LABELS[webhookSummary.source] : "";
+  const expectedWebhookText = expectedWebhook
+    ? `Coexis espera: ${maskUrl(expectedWebhook)}. `
+    : "";
+  const webhookLevelsText = webhookLevels
+    .map(([source, value]) => `${WEBHOOK_SOURCE_LABELS[source]}: ${value ? maskUrl(value) : "sin configurar"}`)
+    .join(" · ");
+  const subscribedAppsText = (subscriptionSummary.apps || [])
+    .map((app) =>
+      [
+        app.name || "App sin nombre devuelto",
+        app.id ? `ID ${app.id}` : "",
+        app.link || "",
+        app.overrideCallbackUrl ? `override ${app.overrideCallbackUrl}` : "sin override",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    )
+    .join(" | ");
   const webhookCheck: HealthCheck =
     webhookState === "match"
       ? {
@@ -1301,8 +1643,8 @@ export async function getHealth(
           label: "URL del webhook según Meta",
           state: webhookConflict ? "review" : "ok",
           detail: webhookConflict
-            ? "Un nivel del webhook coincide con Coexis, pero otro nivel apunta a una URL distinta. Revisa el override antes de confiar en la recepción."
-            : `Meta entregará los eventos a la URL configurada en Coexis (nivel: ${webhookSourceLabel}).`,
+            ? `${expectedWebhookText}Hay conflicto entre niveles. ${webhookLevelsText}. El nivel que manda para mensajes es el override de la suscripción; los demás pueden desviar eventos de cuenta o plantillas.`
+            : `${expectedWebhookText}Coincide con Coexis. ${webhookLevelsText}.`,
         }
       : webhookState === "different"
         ? {
@@ -1310,7 +1652,7 @@ export async function getHealth(
             group: "webhook",
             label: "URL del webhook según Meta",
             state: "review",
-            detail: `Meta apunta a otra URL de webhook (nivel: ${webhookSourceLabel}). Reconecta la conexión para actualizarla.`,
+            detail: `${expectedWebhookText}No coincide con la URL guardada en Coexis. ${webhookLevelsText}.`,
           }
         : webhookState === "configured"
           ? {
@@ -1318,7 +1660,7 @@ export async function getHealth(
               group: "webhook",
               label: "URL del webhook según Meta",
               state: "info",
-              detail: `Meta tiene configurada una URL de webhook (nivel: ${webhookSourceLabel}); no hay URL guardada en Coexis para comparar.`,
+              detail: `No hay URL guardada en Coexis para comparar. ${webhookLevelsText}.`,
             }
           : webhookState === "missing"
             ? {
@@ -1326,7 +1668,7 @@ export async function getHealth(
                 group: "webhook",
                 label: "URL del webhook según Meta",
                 state: "review",
-                detail: "Meta no tiene una URL de webhook configurada para esta conexión. Los mensajes no llegarían a tu panel.",
+                detail: `Ningún nivel tiene URL. ${webhookLevelsText}. Los mensajes no llegarían a tu panel.`,
               }
             : {
                 id: "webhook_url",
@@ -1350,17 +1692,15 @@ export async function getHealth(
     detail:
       subscriptionSummary.state === "subscribed"
         ? expectedAppId && !expectedAppSubscribed
-          ? "Hay aplicaciones suscritas, pero no la aplicación esperada para esta conexión."
-          : `Meta confirma ${subscriptionSummary.appCount} ${
-              subscriptionSummary.appCount === 1 ? "aplicación suscrita" : "aplicaciones suscritas"
-            } a la cuenta de WhatsApp.`
+          ? `Suscritas: ${subscribedAppsText || "sin detalle"}. No está la app esperada ${expectedAppId}.`
+          : subscribedAppsText || `Meta confirma ${subscriptionSummary.appCount} aplicaciones suscritas.`
         : subscriptionSummary.state === "none"
           ? "No hay aplicaciones suscritas a la cuenta; los mensajes no llegarían al webhook."
           : "Meta no devolvió las aplicaciones suscritas a la cuenta.",
   });
 
   const wabaStatus = typeof waba.status === "string" ? waba.status.toUpperCase() : "";
-  if (wabaStatus || wabaReadable) {
+  if (wabaStatus) {
     checks.push({
       id: "waba_status",
       group: "account",
@@ -1372,11 +1712,35 @@ export async function getHealth(
           : wabaStatus
             ? "review"
             : "unknown",
-      detail: wabaStatus
-        ? `Meta informa el estado de la cuenta ${wabaStatus}.`
-        : "Meta no devolvió el estado de la cuenta de WhatsApp.",
+      detail: `${waba.name || "Cuenta sin nombre"} · ID ${wabaId} · estado ${wabaStatus}.`,
     });
   }
+
+  const accountDataParts = [
+    waba.name ? `Cuenta: ${waba.name}` : "",
+    `WABA ID ${wabaId}`,
+    waba.currency ? `Moneda: ${waba.currency}` : "",
+    waba.timezone_id ? `Zona horaria ID: ${waba.timezone_id}` : "",
+    waba.country ? `País: ${waba.country}` : "",
+    waba.ownership_type ? `Propiedad: ${waba.ownership_type}` : "",
+    waba.message_template_namespace ? `Namespace: ${waba.message_template_namespace}` : "",
+    typeof waba.is_enabled_for_insights === "boolean"
+      ? `Insights: ${waba.is_enabled_for_insights ? "activos" : "inactivos"}`
+      : "",
+    businessInfoText("Negocio propietario", businessSummary.ownerBusiness),
+    businessInfoText("En nombre de", businessSummary.onBehalfOfBusiness),
+    businessSummary.id ? `Business ID salud: ${businessSummary.id}` : "",
+    businessSummary.name ? `Negocio salud: ${businessSummary.name}` : "",
+  ].filter(Boolean);
+  checks.push({
+    id: "account_data",
+    group: "account",
+    label: "Datos de la cuenta de WhatsApp",
+    state: wabaReadable ? "info" : "unknown",
+    detail: wabaReadable
+      ? `${accountDataParts.join(" · ")}.`
+      : "Meta no devolvió los datos de la cuenta de WhatsApp.",
+  });
 
   const businessLabel = businessSummary.status
     ? BUSINESS_VERIFICATION_LABELS[businessSummary.status] || businessSummary.status
@@ -1393,12 +1757,28 @@ export async function getHealth(
             )
           ? "review"
           : "unknown",
-    detail:
+    detail: [
       businessSummary.status === "verified"
-        ? "Meta confirma que el negocio está verificado."
+        ? "Negocio verificado según Meta."
         : businessSummary.status
-          ? `Meta informa la verificación del negocio como "${businessLabel}". Revisa la verificación en la configuración del negocio.`
-          : "Meta no devolvió el estado de verificación del negocio.",
+          ? `Negocio ${businessLabel}${
+              businessSummary.source === "health" ? " según la salud de envío, error 141010" : ""
+            }. Esto limita el envío hasta completar la verificación.`
+          : "Meta no devolvió verificación en la cuenta ni en la ficha del negocio, y la salud de envío no reportó el error 141010.",
+      businessSummary.name || businessSummary.id
+        ? `Negocio: ${[businessSummary.name, businessSummary.id ? `ID ${businessSummary.id}` : ""]
+            .filter(Boolean)
+            .join(" · ")}.`
+        : "",
+      businessInfoText("Propietario de la WABA", businessSummary.ownerBusiness)
+        ? `${businessInfoText("Propietario de la WABA", businessSummary.ownerBusiness)}.`
+        : "",
+      businessInfoText("En nombre de", businessSummary.onBehalfOfBusiness)
+        ? `${businessInfoText("En nombre de", businessSummary.onBehalfOfBusiness)}.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
   });
 
   if (accountReview || wabaReadable) {
@@ -1418,7 +1798,7 @@ export async function getHealth(
                 : "unknown",
       detail:
         accountReview === "APPROVED"
-          ? "Meta aprobó la cuenta."
+          ? `${waba.name || "Cuenta"} · ID ${wabaId} · revisión APPROVED.`
           : accountReview === "REJECTED"
             ? "Meta rechazó la revisión de la cuenta. Revísala en WhatsApp Manager."
             : accountReview === "PENDING"
@@ -1434,13 +1814,17 @@ export async function getHealth(
     group: "account",
     label: "Método de pago de la cuenta",
     state: paymentBlocked ? "blocked" : fundingReadable ? (hasFunding ? "ok" : "review") : "unknown",
-    detail: paymentBlocked
-      ? "Meta reporta un error con el método de pago (#141006). Agrega o corrige el método de pago de la cuenta."
-      : fundingReadable
-        ? hasFunding
-          ? "Meta confirma un método de pago asociado a la cuenta. La validez real se confirma en la salud de envío."
-          : "Meta no devolvió un método de pago asociado. Revisa la facturación antes de enviar mensajes pagos."
-        : "Meta no permitió confirmar el método de pago de la cuenta.",
+    detail: [
+      paymentBlocked
+        ? "Meta reporta un error con el método de pago (#141006). Agrega o corrige el método de pago de la cuenta."
+        : fundingReadable
+          ? hasFunding
+            ? "Meta confirma un método de pago asociado a la cuenta. La validez real se confirma en la salud de envío."
+            : "Meta no devolvió un método de pago asociado. Revisa la facturación antes de enviar mensajes pagos."
+          : "Meta no permitió confirmar el método de pago de la cuenta.",
+      fundingId ? `primary_funding_id: ${String(fundingId)}.` : "primary_funding_id: sin dato.",
+      "Meta no expone tarjeta ni detalle de facturación con este token.",
+    ].join(" "),
   });
 
   if (marketingStatus) {
@@ -1467,21 +1851,26 @@ export async function getHealth(
     state: numberInAccount === "confirmed" ? "ok" : numberInAccount === "mismatch" ? "blocked" : "unknown",
     detail:
       numberInAccount === "confirmed"
-        ? "El número figura en esta cuenta de WhatsApp."
+        ? `${phone.display_phone_number || phoneNumberId} pertenece a ${waba.name || "la cuenta"} · WABA ${wabaId}.`
         : numberInAccount === "mismatch"
-          ? "El número no figura en esta cuenta de WhatsApp. Revisa los identificadores."
+          ? `${phone.display_phone_number || phoneNumberId} no figura en ${waba.name || "la cuenta"} · WABA ${wabaId}. Revisa los identificadores.`
           : "Meta no permitió confirmar que el número pertenezca a esta cuenta.",
   });
 
   if (phoneList && Array.isArray(phoneList.data)) {
     const total = phoneList.data.length;
     const sample = phoneList.data
-      .slice(0, 3)
+      .slice(0, 5)
       .map((number) =>
         [
           typeof number.display_phone_number === "string" ? number.display_phone_number : "",
+          typeof number.verified_name === "string" ? number.verified_name : "",
+          typeof number.id === "string" ? `ID ${number.id}` : "",
           typeof number.status === "string" ? number.status : "",
           typeof number.quality_rating === "string" ? `calidad ${number.quality_rating}` : "",
+          typeof number.name_status === "string" ? `nombre ${number.name_status}` : "",
+          typeof number.platform_type === "string" ? number.platform_type : "",
+          typeof number.account_mode === "string" ? number.account_mode : "",
         ]
           .filter(Boolean)
           .join(" · ")
@@ -1508,6 +1897,29 @@ export async function getHealth(
         .map(([score, count]) => `calidad ${score} ${count}`)
         .join(", ")
     : "";
+  const approvedTemplateText = (templatesSummary.approvedTemplates || [])
+    .slice(0, 8)
+    .map((template) =>
+      [template.name, template.language, template.category, template.quality ? `calidad ${template.quality}` : ""]
+        .filter(Boolean)
+        .join(" · ")
+    )
+    .filter(Boolean)
+    .join(" | ");
+  const rejectedTemplateText = (templatesSummary.rejectedTemplates || [])
+    .slice(0, 5)
+    .map((template) =>
+      [template.name, template.language, template.reason ? `motivo ${template.reason}` : ""]
+        .filter(Boolean)
+        .join(" · ")
+    )
+    .filter(Boolean)
+    .join(" | ");
+  const pendingTemplateText = (templatesSummary.pendingTemplates || [])
+    .slice(0, 5)
+    .map((template) => [template.name, template.language, template.category].filter(Boolean).join(" · "))
+    .filter(Boolean)
+    .join(" | ");
   checks.push({
     id: "templates",
     group: "account",
@@ -1523,26 +1935,46 @@ export async function getHealth(
             templateQualityText ? ` · ${templateQualityText}` : ""
           }${templatesSummary.categories.length ? ` · ${templatesSummary.categories.join(", ")}` : ""}${
             templatesSummary.languages.length ? ` · ${templatesSummary.languages.join(", ")}` : ""
-          }.`
+          }.${approvedTemplateText ? ` Aprobadas: ${approvedTemplateText}.` : ""}${
+            rejectedTemplateText ? ` Rechazadas: ${rejectedTemplateText}.` : ""
+          }${pendingTemplateText ? ` En revisión: ${pendingTemplateText}.` : ""}`
         : templatesSummary.state === "none"
-          ? `Meta no devolvió plantillas aprobadas${templateCountsText ? ` · ${templateCountsText}` : ""}. Puedes recibir mensajes, pero no iniciar conversaciones con plantilla.`
+          ? `${
+              templateCountsText
+                ? `Sin aprobadas. Conteo total: ${templateCountsText}.`
+                : "Meta devolvió 0 plantillas en total para esta cuenta."
+            } Puedes recibir mensajes, pero no iniciar conversaciones con plantilla.${
+              rejectedTemplateText ? ` Rechazadas: ${rejectedTemplateText}.` : ""
+            }${pendingTemplateText ? ` En revisión: ${pendingTemplateText}.` : ""}`
           : templatesSummary.note || "No se pudieron consultar las plantillas de la cuenta.",
   });
 
+  const profileValues = profileSummary.values || {};
+  const profileParts = [
+    profileValues.about ? `Info: ${profileValues.about}` : "",
+    profileValues.description ? `Descripción: ${profileValues.description}` : "",
+    profileValues.address ? `Dirección: ${profileValues.address}` : "",
+    profileValues.email ? `Correo: ${profileValues.email}` : "",
+    profileValues.websites?.length ? `Web: ${profileValues.websites.join(", ")}` : "",
+    profileValues.vertical ? `Categoría: ${profileValues.vertical}` : "",
+    profileSummary.loaded ? `Foto: ${profileValues.hasPhoto ? "sí" : "no"}` : "",
+    profileSummary.missing?.length ? `Faltan: ${profileSummary.missing.join(", ")}` : "",
+  ].filter(Boolean);
   checks.push({
     id: "profile",
     group: "account",
     label: "Perfil de empresa",
-    state: profileSummary.loaded ? "info" : "unknown",
+    state: !profileSummary.loaded ? "unknown" : profileSummary.fields.length ? "info" : "review",
     detail: !profileSummary.loaded
       ? profileSummary.note || "No se pudo consultar el perfil del negocio."
-      : profileSummary.fields.length
-        ? `Datos cargados · ${profileSummary.fields.join(", ")}.`
+      : profileParts.length
+        ? `${profileParts.join(" · ")}.`
         : "Meta no devolvió datos cargados en el perfil.",
   });
 
-  checks.push({
-    id: "blocked_users",
+  if (true) {
+    checks.push({
+      id: "blocked_users",
     group: "account",
     label: "Contactos bloqueados",
     state: blockedSummary.state === "available" ? "info" : "unknown",
@@ -1552,7 +1984,29 @@ export async function getHealth(
             blockedSummary.count === 1 ? "contacto bloqueado" : "contactos bloqueados"
           }.`
         : blockedSummary.note || "No se pudieron consultar los contactos bloqueados.",
-  });
+    });
+  }
+
+  if (activitiesRes.status === "fulfilled" && Array.isArray(activitiesRes.value.data)) {
+    const activityText = activitiesRes.value.data
+      .slice(0, 5)
+      .map((activity) =>
+        [activity.event_type, activity.category, activity.timestamp ? String(activity.timestamp) : ""]
+          .filter(Boolean)
+          .join(" · ")
+      )
+      .filter(Boolean)
+      .join(" | ");
+    checks.push({
+      id: "waba_activities",
+      group: "account",
+      label: "Actividad reciente de la cuenta",
+      state: "info",
+      detail: activityText
+        ? `Últimos eventos: ${activityText}.`
+        : "Meta no devolvió eventos recientes de la cuenta.",
+    });
+  }
 
   const canSend = typeof sendingHealth?.can_send_message === "string" ? sendingHealth.can_send_message : "";
   checks.push({
@@ -1612,8 +2066,16 @@ export async function getHealth(
     const label = HEALTH_ENTITY_LABELS[entityType];
     if (!label) continue;
     const entityState = typeof entity.can_send_message === "string" ? entity.can_send_message.toUpperCase() : "";
+    if (
+      entityState === "AVAILABLE" &&
+      !(entity.errors || []).length &&
+      !(entity.additional_info || []).length &&
+      entityType !== "APP"
+    ) {
+      continue;
+    }
     const parts: string[] = [];
-    if (typeof entity.id === "string" && ["PHONE_NUMBER", "WABA"].includes(entityType)) {
+    if (typeof entity.id === "string" && entity.id) {
       parts.push(`ID ${entity.id}`);
     }
     if (entityState) parts.push(HEALTH_STATE_LABELS[entityState] || entityState);
