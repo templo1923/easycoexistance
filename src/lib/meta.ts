@@ -1,10 +1,21 @@
 export class MetaError extends Error {
   status: number;
   detail?: unknown;
+  code?: number;
+  subcode?: number;
+  fbtraceId?: string;
   constructor(message: string, status: number, detail?: unknown) {
     super(message);
     this.status = status;
     this.detail = detail;
+    const err = (
+      detail as
+        | { error?: { code?: unknown; error_subcode?: unknown; fbtrace_id?: unknown } }
+        | undefined
+    )?.error;
+    this.code = typeof err?.code === "number" ? err.code : undefined;
+    this.subcode = typeof err?.error_subcode === "number" ? err.error_subcode : undefined;
+    this.fbtraceId = typeof err?.fbtrace_id === "string" ? err.fbtrace_id : undefined;
   }
 }
 
@@ -16,10 +27,21 @@ export async function metaGet<T>(
 ): Promise<T> {
   const url = new URL(`${base.replace(/\/$/, "")}${path}`);
   for (const [k, v] of Object.entries(params || {})) url.searchParams.set(k, v);
-  const res = await fetch(url, {
-    cache: "no-store",
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    });
+  } catch (e) {
+    if (controller.signal.aborted) throw new MetaError("Meta no respondió en 8 segundos", 0);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   const json: any = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new MetaError(json?.error?.message || `Meta respondió ${res.status}`, res.status, json);
@@ -82,6 +104,9 @@ export const WABA_FIELDS = [
   "whatsapp_business_manager_messaging_limit",
   "marketing_messages_onboarding_status",
   "is_enabled_for_insights",
+  "primary_funding_id",
+  "primary_business_location",
+  "service_pricing_policy",
 ].join(",");
 
 const WABA_FIELDS_FALLBACK = [
@@ -93,6 +118,8 @@ const WABA_FIELDS_FALLBACK = [
   "account_review_status",
   "business_verification_status",
   "ownership_type",
+  "status",
+  "primary_funding_id",
 ].join(",");
 
 const WABA_FIELDS_MINIMAL = [
@@ -104,31 +131,26 @@ const WABA_FIELDS_MINIMAL = [
   "account_review_status",
 ].join(",");
 
+type FieldResult<T> = {
+  value: T;
+  fieldsUsed: string;
+  degraded: boolean;
+};
+
 // Meta rechaza toda la consulta si un solo campo no está permitido para el
-// token/app. Reintenta con un set mínimo.
+// token/app. Reintenta con un set mínimo y reporta si hubo degradación.
 async function metaGetFieldsWithFallback<T>(
   base: string,
   token: string,
   path: string,
   fieldSets: string[]
-): Promise<T> {
+): Promise<FieldResult<T>> {
   let lastError: unknown;
-  for (const fields of fieldSets) {
+  for (let index = 0; index < fieldSets.length; index += 1) {
+    const fields = fieldSets[index];
     try {
-      return await metaGet<T>(base, token, path, fields ? { fields } : undefined);
-    } catch (e) {
-      lastError = e;
-      if (!(e instanceof MetaError) || e.status !== 400) throw e;
-    }
-  }
-  throw lastError;
-}
-
-async function metaGetFirst<T>(attempts: Array<() => Promise<T>>): Promise<T> {
-  let lastError: unknown;
-  for (const attempt of attempts) {
-    try {
-      return await attempt();
+      const value = await metaGet<T>(base, token, path, fields ? { fields } : undefined);
+      return { value, fieldsUsed: fields, degraded: index > 0 };
     } catch (e) {
       lastError = e;
       if (!(e instanceof MetaError) || e.status !== 400) throw e;
@@ -201,22 +223,34 @@ function additionalInfoText(value: unknown) {
 function summarizeSending(health?: MetaSendingHealth) {
   const entities = Array.isArray(health?.entities) ? health.entities : [];
   let paymentBlocked = false;
+  const businessId = entities.find((entity) => entity.entity_type === "BUSINESS")?.id;
   const safeEntities = entities.map((entity) => {
     const errors = Array.isArray(entity.errors) ? entity.errors : [];
+    if (
+      errors.some(
+        (error) => error.error_code === 141006 || /payment method/i.test(error.error_description ?? "")
+      )
+    ) {
+      paymentBlocked = true;
+    }
     const visibleErrors = errors
-      .filter((error) => error.error_code !== 138024 && error.error_code !== 138025 &&
-        !/\bSIP\b/i.test(`${error.error_description ?? ""} ${error.possible_solution ?? ""}`))
+      .filter(
+        (error) =>
+          error.error_code !== 138024 &&
+          error.error_code !== 138025 &&
+          !/\bSIP\b/i.test(`${error.error_description ?? ""} ${error.possible_solution ?? ""}`)
+      )
       .slice(0, 3)
       .map((error) => {
-        const known = typeof error.error_code === "number" ? KNOWN_HEALTH_ERRORS[error.error_code] : undefined;
+        const known =
+          typeof error.error_code === "number" ? KNOWN_HEALTH_ERRORS[error.error_code] : undefined;
         if (error.error_code === 141006 || /payment method/i.test(error.error_description ?? "")) {
-          paymentBlocked = true;
           return { error_code: 141006, ...known };
         }
         return {
           error_code: typeof error.error_code === "number" ? error.error_code : undefined,
           description: known?.description ?? cleanMetaText(error.error_description, 220),
-          solution: known?.solution ?? cleanMetaText(error.error_description ? error.possible_solution : undefined, 220),
+          solution: known?.solution ?? cleanMetaText(error.possible_solution, 220),
         };
       });
     const additional = additionalInfoText(entity.additional_info);
@@ -229,7 +263,7 @@ function summarizeSending(health?: MetaSendingHealth) {
     };
   });
   const sending = health ? { can_send_message: health.can_send_message, entities: safeEntities } : undefined;
-  return { sending, paymentBlocked };
+  return { sending, paymentBlocked, businessId };
 }
 
 export type PhoneHealth = {
@@ -268,6 +302,10 @@ export type WabaHealth = {
   whatsapp_business_manager_messaging_limit?: string | number;
   marketing_messages_onboarding_status?: string;
   is_enabled_for_insights?: boolean;
+  primary_funding_id?: string | number;
+  primary_business_location?: unknown;
+  service_pricing_policy?: unknown;
+  health_status?: SendingHealth;
 };
 
 function unwrapProfile(value: unknown): Record<string, unknown> {
@@ -288,11 +326,13 @@ export type HealthCheck = {
   label: string;
   state: HealthCheckState;
   detail: string;
+  source?: "meta" | "inferred" | "unknown";
 };
 
 export type TokenSummary = {
   debug: "valid" | "invalid" | "unknown";
   is_valid?: boolean;
+  functional?: boolean;
   expiresAt?: string | null;
   dataAccessExpiresAt?: string | null;
   permissionState: "ok" | "missing" | "unknown";
@@ -310,12 +350,19 @@ export type WebhookSummary = {
     account: boolean;
     application: boolean;
   };
+  levelsDetail?: Array<{
+    source: NonNullable<WebhookSummary["source"]>;
+    configured: boolean;
+    matchesExpected?: boolean;
+  }>;
+  conflicts?: string[];
   note?: string;
 };
 
 export type SubscriptionSummary = {
   state: "subscribed" | "none" | "unknown";
   appCount: number;
+  expectedAppSubscribed?: boolean;
   note?: string;
 };
 
@@ -331,6 +378,8 @@ export type TemplatesSummary = {
   partial: boolean;
   categories: string[];
   languages: string[];
+  counts?: Record<string, number>;
+  quality?: Record<string, number>;
   note?: string;
 };
 
@@ -340,8 +389,28 @@ export type ProfileSummary = {
   note?: string;
 };
 
+export type BlockedSummary = {
+  state: "available" | "unknown";
+  count: number;
+  note?: string;
+};
+
+export type FieldProvenance = {
+  phone: { degraded: boolean; fieldsUsed?: string };
+  waba: { degraded: boolean; fieldsUsed?: string };
+  profile: { degraded: boolean; fieldsUsed?: string };
+};
+
+export type OverallState = "green" | "yellow" | "red" | "gray";
+export type OverallSummary = {
+  state: OverallState;
+  checkedAt: string;
+  reasons: string[];
+};
+
 export type HealthContext = {
   expectedWebhookUrl?: string | null;
+  expectedAppId?: string | null;
   connectionType?: string | null;
 };
 
@@ -366,6 +435,10 @@ export type HealthResult = {
   business: BusinessSummary;
   templatesSummary: TemplatesSummary;
   profileSummary: ProfileSummary;
+  blockedSummary?: BlockedSummary;
+  fieldProvenance?: FieldProvenance;
+  overall?: OverallSummary;
+  checkedAt?: string;
 };
 
 const REQUIRED_PERMISSIONS = ["whatsapp_business_management", "whatsapp_business_messaging"] as const;
@@ -392,6 +465,7 @@ const HEALTH_ENTITY_LABELS: Record<string, string> = {
   BUSINESS: "Negocio",
   APP: "Aplicación",
   TEMPLATE: "Plantilla",
+  MESSAGE_TEMPLATE: "Plantilla",
 };
 
 const WEBHOOK_SOURCE_LABELS: Record<NonNullable<WebhookSummary["source"]>, string> = {
@@ -408,7 +482,9 @@ function webhookKey(value?: string | null) {
   try {
     const url = new URL(value);
     if (url.protocol !== "https:") return null;
-    return `${url.origin}${url.pathname.replace(/\/$/, "")}${url.search}`;
+    const params = [...url.searchParams.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const query = params.length ? `?${new URLSearchParams(params).toString()}` : "";
+    return `${url.origin}${url.pathname.replace(/\/$/, "")}${query}`;
   } catch {
     return null;
   }
@@ -430,6 +506,37 @@ function isoFromSeconds(seconds: number | null) {
     : null;
 }
 
+const CRITICAL_CHECK_IDS = new Set([
+  "phone_access",
+  "phone_status",
+  "sending_health",
+  "account_sending_health",
+  "payment_method",
+  "number_in_account",
+  "webhook_url",
+  "subscribed_app",
+  "token_permissions",
+]);
+
+function computeOverall(checks: HealthCheck[]): OverallSummary {
+  const checkedAt = new Date().toISOString();
+  const blocked = checks.filter((check) => check.state === "blocked");
+  if (blocked.length) {
+    return { state: "red", checkedAt, reasons: blocked.map((check) => check.label).slice(0, 4) };
+  }
+  const unknownCritical = checks.filter(
+    (check) => CRITICAL_CHECK_IDS.has(check.id) && check.state === "unknown"
+  );
+  if (unknownCritical.length) {
+    return { state: "gray", checkedAt, reasons: unknownCritical.map((check) => check.label).slice(0, 4) };
+  }
+  const review = checks.filter((check) => check.state === "review");
+  if (review.length) {
+    return { state: "yellow", checkedAt, reasons: review.map((check) => check.label).slice(0, 4) };
+  }
+  return { state: "green", checkedAt, reasons: [] };
+}
+
 export async function getHealth(
   base: string,
   token: string,
@@ -437,8 +544,22 @@ export async function getHealth(
   wabaId: string,
   context?: HealthContext
 ): Promise<HealthResult> {
-  const [phoneRes, wabaRes, profileRes, blockedRes, sendingRes, messagingLimitRes, fundingRes, numbersRes,
-    permissionsRes, webhookRes, subscriptionRes, templatesRes, debugRes] = await Promise.allSettled([
+  const [
+    phoneRes,
+    wabaRes,
+    profileRes,
+    blockedRes,
+    sendingRes,
+    wabaSendingRes,
+    messagingLimitRes,
+    fundingRes,
+    numbersRes,
+    permissionsRes,
+    webhookRes,
+    subscriptionRes,
+    templatesRes,
+    debugRes,
+  ] = await Promise.allSettled([
     metaGetFieldsWithFallback<PhoneHealth>(base, token, `/${phoneNumberId}`, [
       PHONE_FIELDS,
       PHONE_FIELDS.split(",")
@@ -456,21 +577,27 @@ export async function getHealth(
       "about,address,description,email,profile_picture_url,websites,vertical",
       "",
     ]),
-    metaGet<{ data?: unknown[] }>(base, token, `/${phoneNumberId}/block_users`, { fields: "id,wa_id" }),
+    metaGet<{ data?: unknown[] }>(base, token, `/${phoneNumberId}/block_users`, { fields: "id" }),
     metaGet<{ id?: string; health_status?: MetaSendingHealth }>(base, token, `/${phoneNumberId}`, {
       fields: "id,health_status",
     }),
+    metaGet<{ id?: string; health_status?: MetaSendingHealth }>(base, token, `/${wabaId}`, {
+      fields: "id,health_status",
+    }),
     metaGet<Pick<WabaHealth, "id" | "whatsapp_business_manager_messaging_limit">>(
-      base, token, `/${wabaId}`, { fields: "id,whatsapp_business_manager_messaging_limit" }
+      base,
+      token,
+      `/${wabaId}`,
+      { fields: "id,whatsapp_business_manager_messaging_limit" }
     ),
     metaGet<{ id?: string; primary_funding_id?: string | number }>(base, token, `/${wabaId}`, {
       fields: "id,primary_funding_id",
     }),
     metaGet<{
-      data?: { id?: string; display_phone_number?: string; status?: string }[];
+      data?: { id?: string; display_phone_number?: string; status?: string; quality_rating?: string }[];
       paging?: { next?: string };
     }>(base, token, `/${wabaId}/phone_numbers`, {
-      fields: "id,display_phone_number,status",
+      fields: "id,display_phone_number,status,quality_rating",
       limit: "100",
     }),
     metaGet<{ data?: { permission?: string; status?: string }[] }>(base, token, "/me/permissions"),
@@ -489,27 +616,36 @@ export async function getHealth(
         whatsapp_business_api_data?: { id?: string; name?: string; link?: string };
       }>;
     }>(base, token, `/${wabaId}/subscribed_apps`),
-    (async () => {
-      const fields = "id,status,category,language";
-      return metaGetFirst<{
-        data?: Array<{ id?: string; status?: string; category?: string; language?: string }>;
-        paging?: { next?: string };
-      }>([
-        () => metaGet(base, token, `/${wabaId}/message_templates`, { fields, status: "APPROVED", limit: "100" }),
-        () => metaGet(base, token, `/${wabaId}/message_templates`, { fields, limit: "100" }),
-      ]);
-    })(),
+    metaGet<{
+      data?: Array<{
+        id?: string;
+        status?: string;
+        category?: string;
+        language?: string;
+        quality_score?: string | { score?: string; date?: number };
+        rejected_reason?: string;
+        last_updated_time?: string;
+      }>;
+      paging?: { next?: string };
+    }>(base, token, `/${wabaId}/message_templates`, {
+      fields: "id,status,category,language,quality_score,rejected_reason,last_updated_time",
+      limit: "200",
+    }),
     metaGet<{
       data?: {
         is_valid?: boolean;
         expires_at?: number;
         data_access_expires_at?: number;
         scopes?: unknown;
+        granular_scopes?: Array<{ scope?: string; target_ids?: string[] }>;
+        app_id?: string;
+        type?: string;
       };
     }>(base, token, "/debug_token", { input_token: token }),
   ]);
 
-  const phoneBase = phoneRes.status === "fulfilled" ? phoneRes.value : null;
+  const phoneFieldResult = phoneRes.status === "fulfilled" ? phoneRes.value : null;
+  const phoneBase = phoneFieldResult?.value ?? null;
   const phoneReadable = Boolean(phoneBase && phoneBase.id === phoneNumberId);
   const phone: Partial<PhoneHealth> & { error?: string } = phoneReadable
     ? { ...phoneBase }
@@ -519,7 +655,8 @@ export async function getHealth(
           : "No se pudieron consultar los datos del número.",
       };
 
-  const wabaBase = wabaRes.status === "fulfilled" ? wabaRes.value : null;
+  const wabaFieldResult = wabaRes.status === "fulfilled" ? wabaRes.value : null;
+  const wabaBase = wabaFieldResult?.value ?? null;
   const wabaReadable = Boolean(wabaBase && wabaBase.id === wabaId);
   const messagingLimit =
     messagingLimitRes.status === "fulfilled" && messagingLimitRes.value.id === wabaId
@@ -538,24 +675,45 @@ export async function getHealth(
           : "No se pudieron consultar los datos de la cuenta de WhatsApp.",
       };
 
-  const profile: Record<string, unknown> = profileRes.status === "fulfilled"
-    ? unwrapProfile(profileRes.value)
+  const profileFieldResult = profileRes.status === "fulfilled" ? profileRes.value : null;
+  const profile: Record<string, unknown> = profileFieldResult
+    ? unwrapProfile(profileFieldResult.value)
     : { error: "No se pudo consultar el perfil del negocio." };
-  const blocked = blockedRes.status === "fulfilled"
-    ? blockedRes.value
-    : { error: "No se pudieron consultar los contactos bloqueados." };
 
-  const sendingRaw = sendingRes.status === "fulfilled" && sendingRes.value.id === phoneNumberId
-    ? sendingRes.value.health_status
-    : undefined;
-  const { sending: sendingHealth, paymentBlocked } = summarizeSending(sendingRaw);
+  const blockedCount =
+    blockedRes.status === "fulfilled" && Array.isArray(blockedRes.value.data)
+      ? blockedRes.value.data.length
+      : 0;
+  const blocked =
+    blockedRes.status === "fulfilled"
+      ? { data: Array.from({ length: blockedCount }, () => ({})) }
+      : { error: "No se pudieron consultar los contactos bloqueados." };
+  const blockedSummary: BlockedSummary =
+    blockedRes.status === "fulfilled"
+      ? { state: "available", count: blockedCount }
+      : { state: "unknown", count: 0, note: "No se pudieron consultar los contactos bloqueados." };
+
+  const sendingRaw =
+    sendingRes.status === "fulfilled" && sendingRes.value.id === phoneNumberId
+      ? sendingRes.value.health_status
+      : undefined;
+  const wabaSendingRaw =
+    wabaSendingRes.status === "fulfilled" && wabaSendingRes.value.id === wabaId
+      ? wabaSendingRes.value.health_status
+      : undefined;
+  const phoneSending = summarizeSending(sendingRaw);
+  const wabaSending = summarizeSending(wabaSendingRaw);
+  const sendingHealth = phoneSending.sending;
+  const wabaSendingHealth = wabaSending.sending;
+  const paymentBlocked = phoneSending.paymentBlocked || wabaSending.paymentBlocked;
+  const healthBusinessId = phoneSending.businessId || wabaSending.businessId;
   const healthEntities = Array.isArray(sendingHealth?.entities) ? sendingHealth.entities : [];
 
-  const fundingInfo = fundingRes.status === "fulfilled" && fundingRes.value.id === wabaId
-    ? fundingRes.value
-    : null;
-  const fundingId = fundingInfo?.primary_funding_id;
+  const fundingInfo =
+    fundingRes.status === "fulfilled" && fundingRes.value.id === wabaId ? fundingRes.value : null;
+  const fundingId = fundingInfo?.primary_funding_id ?? waba.primary_funding_id;
   const hasFunding = typeof fundingId === "string" ? Boolean(fundingId.trim()) : Number.isFinite(fundingId);
+  const fundingReadable = Boolean(fundingInfo || wabaReadable);
 
   const healthAccountId = healthEntities.find((entity) => entity.entity_type === "WABA")?.id;
   const phoneEntity = healthEntities.find((entity) => entity.entity_type === "PHONE_NUMBER");
@@ -582,10 +740,8 @@ export async function getHealth(
       : null;
   const connectionTypeMismatch = Boolean(expectedType && mode !== "unknown" && expectedType !== mode);
 
-  // Negocio y su verificación (si el token permite leer la ficha del negocio).
-  const businessEntity = healthEntities.find((entity) => entity.entity_type === "BUSINESS");
   const businessId =
-    typeof businessEntity?.id === "string" && /^\d{5,25}$/.test(businessEntity.id) ? businessEntity.id : null;
+    typeof healthBusinessId === "string" && /^\d{5,25}$/.test(healthBusinessId) ? healthBusinessId : null;
   const wabaBusinessStatus =
     typeof waba.business_verification_status === "string"
       ? waba.business_verification_status.toLowerCase()
@@ -596,7 +752,10 @@ export async function getHealth(
   if (businessId) {
     try {
       const business = await metaGet<{ id?: string; verification_status?: string }>(
-        base, token, `/${businessId}`, { fields: "id,verification_status" }
+        base,
+        token,
+        `/${businessId}`,
+        { fields: "id,verification_status" }
       );
       if (business.id === businessId && typeof business.verification_status === "string") {
         businessSummary = { status: business.verification_status.toLowerCase(), source: "business" };
@@ -614,7 +773,6 @@ export async function getHealth(
     }
   }
 
-  // Permisos y vigencia del token.
   const permissionEntries =
     permissionsRes.status === "fulfilled" && Array.isArray(permissionsRes.value?.data)
       ? permissionsRes.value.data
@@ -651,7 +809,8 @@ export async function getHealth(
   };
   let tokenCheck: HealthCheck;
   if (debugData) {
-    const isValid = debugData.is_valid !== false;
+    const isValid = debugData.is_valid === true;
+    const isInvalid = debugData.is_valid === false;
     const expiresAtSec =
       typeof debugData.expires_at === "number" && Number.isFinite(debugData.expires_at)
         ? debugData.expires_at
@@ -660,19 +819,28 @@ export async function getHealth(
       typeof debugData.data_access_expires_at === "number" && Number.isFinite(debugData.data_access_expires_at)
         ? debugData.data_access_expires_at
         : null;
-    tokenSummary.debug = isValid ? "valid" : "invalid";
-    tokenSummary.is_valid = isValid;
+    tokenSummary.debug = isValid ? "valid" : isInvalid ? "invalid" : "unknown";
+    if (isValid || isInvalid) tokenSummary.is_valid = isValid;
+    tokenSummary.functional = isValid || phoneReadable || wabaReadable || Boolean(permissionEntries);
     tokenSummary.expiresAt = isoFromSeconds(expiresAtSec);
     tokenSummary.dataAccessExpiresAt = isoFromSeconds(dataAccessSec);
     const accessNote =
       dataAccessSec && dataAccessSec > 0 ? `Acceso a datos vence el ${formatUtcSeconds(dataAccessSec)}.` : "";
-    if (!isValid) {
+    if (isInvalid) {
       tokenCheck = {
         id: "token_expiry",
         group: "token",
         label: "Caducidad del token",
         state: "blocked",
         detail: "Meta marca el token como no válido. Reconecta el número para generar uno nuevo.",
+      };
+    } else if (!isValid) {
+      tokenCheck = {
+        id: "token_expiry",
+        group: "token",
+        label: "Caducidad del token",
+        state: "unknown",
+        detail: "Meta no confirmó la validez ni la caducidad del token en debug_token.",
       };
     } else if (expiresAtSec === 0) {
       const dataExpired = Boolean(dataAccessSec && dataAccessSec > 0 && dataAccessSec * 1000 <= Date.now());
@@ -716,23 +884,32 @@ export async function getHealth(
   } else {
     const debugErr = debugRes.status === "rejected" ? debugRes.reason : null;
     const debugStatus = debugErr instanceof MetaError ? debugErr.status : null;
+    const tokenResponds = phoneReadable || wabaReadable || Boolean(permissionEntries);
     const tokenRejected =
-      debugStatus === 401 ||
-      (debugErr instanceof MetaError && /token/i.test(debugErr.message) && /(invalid|expired|session)/i.test(debugErr.message));
+      !tokenResponds &&
+      (debugStatus === 401 ||
+        (debugErr instanceof MetaError &&
+          /token/i.test(debugErr.message) &&
+          /(invalid|expired|session)/i.test(debugErr.message)));
+    tokenSummary.functional = tokenResponds;
     if (tokenRejected) tokenSummary.debug = "invalid";
     tokenSummary.note = tokenRejected
-      ? "Meta rechazó el token."
-      : "Meta no permite consultar la caducidad de este tipo de credencial.";
+      ? "Meta rechazó el token. Reconecta el número para generar uno nuevo."
+      : tokenResponds
+        ? "Token funcional: responde a las consultas, pero Meta no permite leer su caducidad sin credenciales de la app dueña."
+        : "Meta no permite consultar la caducidad de este tipo de credencial.";
     tokenCheck = {
       id: "token_expiry",
       group: "token",
       label: "Caducidad del token",
-      state: tokenRejected ? "blocked" : debugStatus !== null ? "info" : "unknown",
+      state: tokenRejected ? "blocked" : tokenResponds ? "info" : debugStatus !== null ? "info" : "unknown",
       detail: tokenRejected
         ? "Meta rechazó el token. Reconecta el número para generar uno nuevo."
-        : debugStatus !== null
-          ? "Meta no permite consultar la caducidad con este tipo de credencial; el token responde a las consultas."
-          : "No se pudo consultar la caducidad del token en Meta.",
+        : tokenResponds
+          ? "Token funcional: responde correctamente a las consultas del número y la cuenta. La caducidad no está confirmada porque Meta no la deja leer sin las credenciales de la app dueña."
+          : debugStatus !== null
+            ? "Meta no permite consultar la caducidad con este tipo de credencial."
+            : "No se pudo consultar la caducidad del token en Meta.",
     };
   }
 
@@ -750,7 +927,7 @@ export async function getHealth(
             id: "token_permissions",
             group: "token",
             label: "Permisos del token",
-            state: "blocked",
+            state: missingPermissions.includes("whatsapp_business_management") ? "blocked" : "review",
             detail: `Falta el permiso ${missingPermissions.join(" y ")} en la credencial. Revisa los permisos de la app en Meta.`,
           }
         : {
@@ -761,7 +938,6 @@ export async function getHealth(
             detail: "Meta no devolvió una lista de permisos con la que se pueda confirmar el acceso.",
           };
 
-  // Webhook configurado en Meta (sin exponer URLs internas ni nombres de apps).
   const webhookOk =
     webhookRes.status === "fulfilled" &&
     webhookRes.value.id === phoneNumberId &&
@@ -775,7 +951,7 @@ export async function getHealth(
     .filter((value): value is string => typeof value === "string" && value.trim().length > 0);
   const expectedWebhook = context?.expectedWebhookUrl || null;
   const matchingOverride = overrideCallbacks.find((value) => webhookMatches(expectedWebhook, value));
-  const webhookLevels: Array<[WebhookSummary["source"], string | undefined]> = [
+  const webhookLevels: Array<[NonNullable<WebhookSummary["source"]>, string | undefined]> = [
     ["phone_number", webhookConfig?.phone_number],
     ["subscription", matchingOverride || overrideCallbacks[0]],
     ["account", webhookConfig?.whatsapp_business_account],
@@ -784,6 +960,18 @@ export async function getHealth(
   const chosenLevel = webhookLevels.find(([, value]) => typeof value === "string" && value.trim().length > 0);
   const webhookSource = chosenLevel ? chosenLevel[0] : null;
   const webhookValue = chosenLevel ? chosenLevel[1] : undefined;
+  const configuredWebhookLevels = webhookLevels.filter(
+    ([, value]) => typeof value === "string" && value.trim().length > 0
+  );
+  const matchingWebhookLevels = configuredWebhookLevels.filter(([, value]) =>
+    webhookMatches(expectedWebhook, value)
+  );
+  const differentWebhookLevels = configuredWebhookLevels.filter(
+    ([, value]) => !webhookMatches(expectedWebhook, value)
+  );
+  const webhookConflict = Boolean(
+    expectedWebhook && matchingWebhookLevels.length && differentWebhookLevels.length
+  );
   const webhookState: WebhookSummary["state"] =
     webhookValue && expectedWebhook
       ? webhookMatches(expectedWebhook, webhookValue)
@@ -809,49 +997,66 @@ export async function getHealth(
       account: Boolean(webhookConfig?.whatsapp_business_account),
       application: Boolean(webhookConfig?.application),
     },
+    levelsDetail: webhookLevels.map(([source, value]) => ({
+      source,
+      configured: Boolean(value && value.trim().length > 0),
+      ...(expectedWebhook
+        ? { matchesExpected: Boolean(value && webhookMatches(expectedWebhook, value)) }
+        : {}),
+    })),
+    ...(webhookConflict
+      ? { conflicts: differentWebhookLevels.map(([source]) => WEBHOOK_SOURCE_LABELS[source]) }
+      : {}),
     ...(webhookNote ? { note: webhookNote } : {}),
   };
+  const expectedAppId = context?.expectedAppId || null;
+  const expectedAppSubscribed = expectedAppId
+    ? subscriptionEntries.some((entry) => entry?.id === expectedAppId)
+    : undefined;
   const subscriptionSummary: SubscriptionSummary = subscriptionOk
     ? subscriptionEntries.length
-      ? { state: "subscribed", appCount: subscriptionEntries.length }
-      : { state: "none", appCount: 0 }
+      ? {
+          state: "subscribed",
+          appCount: subscriptionEntries.length,
+          ...(expectedAppId ? { expectedAppSubscribed } : {}),
+        }
+      : { state: "none", appCount: 0, ...(expectedAppId ? { expectedAppSubscribed: false } : {}) }
     : { state: "unknown", appCount: 0, note: "Meta no devolvió las aplicaciones suscritas a la cuenta." };
 
-  // Plantillas aprobadas.
   let templatesSummary: TemplatesSummary;
   if (templatesRes.status === "fulfilled" && Array.isArray(templatesRes.value?.data)) {
     const rows = templatesRes.value.data;
-    const approvedRows = rows.filter((row) => String(row?.status || "").toUpperCase() === "APPROVED");
     const partial = Boolean(templatesRes.value.paging?.next);
+    const counts: Record<string, number> = {};
+    for (const row of rows) {
+      const status = String(row?.status || "UNKNOWN").toUpperCase();
+      counts[status] = (counts[status] || 0) + 1;
+    }
+    const approvedRows = rows.filter((row) => String(row?.status || "").toUpperCase() === "APPROVED");
+    const quality: Record<string, number> = {};
+    for (const row of approvedRows) {
+      const raw = row?.quality_score;
+      const score = typeof raw === "string" ? raw : raw?.score;
+      if (score) quality[score.toUpperCase()] = (quality[score.toUpperCase()] || 0) + 1;
+    }
     const categories = [...new Set(approvedRows.map((row) => String(row?.category || "").trim()).filter(Boolean))];
     const languages = [...new Set(approvedRows.map((row) => String(row?.language || "").trim()).filter(Boolean))];
-    if (approvedRows.length) {
-      templatesSummary = {
-        state: "available",
-        approved: approvedRows.length,
-        partial,
-        categories,
-        languages,
-      };
-    } else if (partial || rows.some((row) => !String(row?.status || "").trim())) {
-      templatesSummary = {
-        state: "unknown",
-        approved: 0,
-        partial,
-        categories: [],
-        languages: [],
-        note: "No apareció una plantilla aprobada en la respuesta de Meta.",
-      };
-    } else {
-      templatesSummary = {
-        state: "none",
-        approved: 0,
-        partial,
-        categories: [],
-        languages: [],
-        note: "Meta no devolvió plantillas aprobadas para la cuenta.",
-      };
-    }
+    templatesSummary = {
+      state: approvedRows.length ? "available" : partial ? "unknown" : "none",
+      approved: approvedRows.length,
+      partial,
+      categories,
+      languages,
+      counts,
+      quality,
+      ...(approvedRows.length
+        ? {}
+        : {
+            note: partial
+              ? "No apareció una plantilla aprobada en la primera página de Meta."
+              : "Meta no devolvió plantillas aprobadas para la cuenta.",
+          }),
+    };
   } else {
     templatesSummary = {
       state: "unknown",
@@ -859,15 +1064,16 @@ export async function getHealth(
       partial: false,
       categories: [],
       languages: [],
+      counts: {},
+      quality: {},
       note: "No se pudieron consultar las plantillas de la cuenta.",
     };
   }
 
-  // Perfil de empresa cargado.
-  const profileUnwrapped = profileRes.status === "fulfilled" ? unwrapProfile(profileRes.value) : null;
+  const profileUnwrapped = profileFieldResult ? unwrapProfile(profileFieldResult.value) : null;
   const profileFields: string[] = [];
   if (profileUnwrapped) {
-    const checks: Array<[string, string, (value: unknown) => boolean]> = [
+    const profileChecks: Array<[string, string, (value: unknown) => boolean]> = [
       ["about", "descripción corta", (value) => typeof value === "string" && value.trim().length > 0],
       ["address", "dirección", (value) => typeof value === "string" && value.trim().length > 0],
       ["description", "descripción", (value) => typeof value === "string" && value.trim().length > 0],
@@ -880,7 +1086,7 @@ export async function getHealth(
         (value) => Array.isArray(value) && value.some((item) => typeof item === "string" && item.trim().length > 0),
       ],
     ];
-    for (const [key, label, has] of checks) {
+    for (const [key, label, has] of profileChecks) {
       if (has(profileUnwrapped[key])) profileFields.push(label);
     }
   }
@@ -900,7 +1106,7 @@ export async function getHealth(
       : "";
 
   const diagnosis: HealthResult["diagnosis"] = {
-    payment: paymentBlocked ? "blocked" : fundingInfo ? (hasFunding ? "associated" : "missing") : "unknown",
+    payment: paymentBlocked ? "blocked" : fundingReadable ? (hasFunding ? "associated" : "missing") : "unknown",
     numberInAccount,
     mode,
     connectionTypeMismatch,
@@ -913,7 +1119,6 @@ export async function getHealth(
 
   const checks: HealthCheck[] = [];
 
-  // Conexión y número.
   checks.push({
     id: "phone_access",
     group: "connection",
@@ -1085,10 +1290,8 @@ export async function getHealth(
     });
   }
 
-  // Token y permisos.
   checks.push(permissionCheck, tokenCheck);
 
-  // Webhook y suscripción.
   const webhookSourceLabel = webhookSummary.source ? WEBHOOK_SOURCE_LABELS[webhookSummary.source] : "";
   const webhookCheck: HealthCheck =
     webhookState === "match"
@@ -1096,8 +1299,10 @@ export async function getHealth(
           id: "webhook_url",
           group: "webhook",
           label: "URL del webhook según Meta",
-          state: "ok",
-          detail: `Meta entregará los eventos a la URL configurada en Coexis (nivel: ${webhookSourceLabel}).`,
+          state: webhookConflict ? "review" : "ok",
+          detail: webhookConflict
+            ? "Un nivel del webhook coincide con Coexis, pero otro nivel apunta a una URL distinta. Revisa el override antes de confiar en la recepción."
+            : `Meta entregará los eventos a la URL configurada en Coexis (nivel: ${webhookSourceLabel}).`,
         }
       : webhookState === "different"
         ? {
@@ -1136,21 +1341,43 @@ export async function getHealth(
     label: "Aplicación suscrita a la cuenta",
     state:
       subscriptionSummary.state === "subscribed"
-        ? "ok"
+        ? expectedAppId && !expectedAppSubscribed
+          ? "review"
+          : "ok"
         : subscriptionSummary.state === "none"
           ? "review"
           : "unknown",
     detail:
       subscriptionSummary.state === "subscribed"
-        ? `Meta confirma ${subscriptionSummary.appCount} ${
-            subscriptionSummary.appCount === 1 ? "aplicación suscrita" : "aplicaciones suscritas"
-          } a la cuenta de WhatsApp.`
+        ? expectedAppId && !expectedAppSubscribed
+          ? "Hay aplicaciones suscritas, pero no la aplicación esperada para esta conexión."
+          : `Meta confirma ${subscriptionSummary.appCount} ${
+              subscriptionSummary.appCount === 1 ? "aplicación suscrita" : "aplicaciones suscritas"
+            } a la cuenta de WhatsApp.`
         : subscriptionSummary.state === "none"
           ? "No hay aplicaciones suscritas a la cuenta; los mensajes no llegarían al webhook."
           : "Meta no devolvió las aplicaciones suscritas a la cuenta.",
   });
 
-  // Cuenta, negocio y plantillas.
+  const wabaStatus = typeof waba.status === "string" ? waba.status.toUpperCase() : "";
+  if (wabaStatus || wabaReadable) {
+    checks.push({
+      id: "waba_status",
+      group: "account",
+      label: "Estado de la cuenta de WhatsApp",
+      state: ["DISABLED", "BANNED", "RESTRICTED"].includes(wabaStatus)
+        ? "blocked"
+        : ["ACTIVE", "APPROVED"].includes(wabaStatus)
+          ? "ok"
+          : wabaStatus
+            ? "review"
+            : "unknown",
+      detail: wabaStatus
+        ? `Meta informa el estado de la cuenta ${wabaStatus}.`
+        : "Meta no devolvió el estado de la cuenta de WhatsApp.",
+    });
+  }
+
   const businessLabel = businessSummary.status
     ? BUSINESS_VERIFICATION_LABELS[businessSummary.status] || businessSummary.status
     : "";
@@ -1206,12 +1433,12 @@ export async function getHealth(
     id: "payment_method",
     group: "account",
     label: "Método de pago de la cuenta",
-    state: paymentBlocked ? "blocked" : fundingInfo ? (hasFunding ? "ok" : "review") : "unknown",
+    state: paymentBlocked ? "blocked" : fundingReadable ? (hasFunding ? "ok" : "review") : "unknown",
     detail: paymentBlocked
       ? "Meta reporta un error con el método de pago (#141006). Agrega o corrige el método de pago de la cuenta."
-      : fundingInfo
+      : fundingReadable
         ? hasFunding
-          ? "Meta confirma un método de pago asociado a la cuenta."
+          ? "Meta confirma un método de pago asociado a la cuenta. La validez real se confirma en la salud de envío."
           : "Meta no devolvió un método de pago asociado. Revisa la facturación antes de enviar mensajes pagos."
         : "Meta no permitió confirmar el método de pago de la cuenta.",
   });
@@ -1254,6 +1481,7 @@ export async function getHealth(
         [
           typeof number.display_phone_number === "string" ? number.display_phone_number : "",
           typeof number.status === "string" ? number.status : "",
+          typeof number.quality_rating === "string" ? `calidad ${number.quality_rating}` : "",
         ]
           .filter(Boolean)
           .join(" · ")
@@ -1270,6 +1498,16 @@ export async function getHealth(
     });
   }
 
+  const templateCountsText = templatesSummary.counts
+    ? Object.entries(templatesSummary.counts)
+        .map(([status, count]) => `${status} ${count}`)
+        .join(", ")
+    : "";
+  const templateQualityText = templatesSummary.quality
+    ? Object.entries(templatesSummary.quality)
+        .map(([score, count]) => `calidad ${score} ${count}`)
+        .join(", ")
+    : "";
   checks.push({
     id: "templates",
     group: "account",
@@ -1281,11 +1519,13 @@ export async function getHealth(
             templatesSummary.approved === 1 && !templatesSummary.partial
               ? "plantilla aprobada"
               : "plantillas aprobadas"
+          }${templateCountsText ? ` · ${templateCountsText}` : ""}${
+            templateQualityText ? ` · ${templateQualityText}` : ""
           }${templatesSummary.categories.length ? ` · ${templatesSummary.categories.join(", ")}` : ""}${
             templatesSummary.languages.length ? ` · ${templatesSummary.languages.join(", ")}` : ""
           }.`
         : templatesSummary.state === "none"
-          ? "Meta no devolvió plantillas aprobadas. Puedes recibir mensajes, pero no iniciar conversaciones con plantilla."
+          ? `Meta no devolvió plantillas aprobadas${templateCountsText ? ` · ${templateCountsText}` : ""}. Puedes recibir mensajes, pero no iniciar conversaciones con plantilla.`
           : templatesSummary.note || "No se pudieron consultar las plantillas de la cuenta.",
   });
 
@@ -1301,7 +1541,19 @@ export async function getHealth(
         : "Meta no devolvió datos cargados en el perfil.",
   });
 
-  // Salud de envío y entidades.
+  checks.push({
+    id: "blocked_users",
+    group: "account",
+    label: "Contactos bloqueados",
+    state: blockedSummary.state === "available" ? "info" : "unknown",
+    detail:
+      blockedSummary.state === "available"
+        ? `Meta devolvió ${blockedSummary.count} ${
+            blockedSummary.count === 1 ? "contacto bloqueado" : "contactos bloqueados"
+          }.`
+        : blockedSummary.note || "No se pudieron consultar los contactos bloqueados.",
+  });
+
   const canSend = typeof sendingHealth?.can_send_message === "string" ? sendingHealth.can_send_message : "";
   checks.push({
     id: "sending_health",
@@ -1326,6 +1578,34 @@ export async function getHealth(
               : "Bloqueado para enviar según Meta. Revisa las entidades de salud para más detalle."
             : "Meta no devolvió el estado de salud del número.",
   });
+
+  const wabaCanSend =
+    typeof wabaSendingHealth?.can_send_message === "string" ? wabaSendingHealth.can_send_message : "";
+  if (wabaCanSend || wabaReadable) {
+    checks.push({
+      id: "account_sending_health",
+      group: "health",
+      label: "Salud de envío de la cuenta",
+      state:
+        wabaCanSend === "AVAILABLE"
+          ? "ok"
+          : wabaCanSend === "LIMITED"
+            ? "review"
+            : wabaCanSend === "BLOCKED"
+              ? "blocked"
+              : "unknown",
+      detail:
+        wabaCanSend === "AVAILABLE"
+          ? "Meta informa que la cuenta puede enviar mensajes."
+          : wabaCanSend === "LIMITED"
+            ? "Meta limita el envío a nivel de cuenta."
+            : wabaCanSend === "BLOCKED"
+              ? paymentBlocked
+                ? "Cuenta bloqueada para conversaciones iniciadas por el negocio por un error con el método de pago (#141006)."
+                : "Cuenta bloqueada para enviar según Meta."
+              : "Meta no devolvió la salud de envío de la cuenta.",
+    });
+  }
 
   for (const entity of healthEntities.slice(0, 6)) {
     const entityType = typeof entity.entity_type === "string" ? entity.entity_type.toUpperCase() : "";
@@ -1383,9 +1663,34 @@ export async function getHealth(
     });
   }
 
+  for (const check of checks) {
+    check.source =
+      check.state === "unknown"
+        ? "unknown"
+        : check.id === "payment_method" && !paymentBlocked
+          ? "inferred"
+          : "meta";
+  }
+
+  const overall = computeOverall(checks);
+  const fieldProvenance: FieldProvenance = {
+    phone: {
+      degraded: Boolean(phoneFieldResult?.degraded),
+      ...(phoneFieldResult ? { fieldsUsed: phoneFieldResult.fieldsUsed } : {}),
+    },
+    waba: {
+      degraded: Boolean(wabaFieldResult?.degraded),
+      ...(wabaFieldResult ? { fieldsUsed: wabaFieldResult.fieldsUsed } : {}),
+    },
+    profile: {
+      degraded: Boolean(profileFieldResult?.degraded),
+      ...(profileFieldResult ? { fieldsUsed: profileFieldResult.fieldsUsed } : {}),
+    },
+  };
+
   return {
     phone: { ...phone, health_status: sendingHealth },
-    waba,
+    waba: { ...waba, health_status: wabaSendingHealth },
     profile,
     blocked,
     diagnosis,
@@ -1396,6 +1701,10 @@ export async function getHealth(
     business: businessSummary,
     templatesSummary,
     profileSummary,
+    blockedSummary,
+    fieldProvenance,
+    overall,
+    checkedAt: overall.checkedAt,
   };
 }
 
@@ -1423,6 +1732,13 @@ export type ConversationAnalytics = {
   data?: unknown[];
 };
 
+function assertUnixSeconds(value: number, label: string) {
+  if (!Number.isFinite(value) || value <= 0) throw new Error(`${label} debe ser un timestamp Unix válido`);
+  return Math.floor(value);
+}
+
+// Campo heredado. Se mantiene por compatibilidad; para datos actuales usa
+// getAnalytics, getPricingAnalytics y getTemplateAnalytics.
 export async function getConversationAnalytics(
   base: string,
   token: string,
@@ -1437,13 +1753,92 @@ export async function getConversationAnalytics(
   const granularity = opts.granularity || "DAILY";
   const phones = JSON.stringify(opts.phoneNumbers || []);
   const fields = [
-    `conversation_analytics.start(${opts.start})`,
-    `end(${opts.end})`,
+    `conversation_analytics.start(${assertUnixSeconds(opts.start, "start")})`,
+    `end(${assertUnixSeconds(opts.end, "end")})`,
     `granularity(${granularity})`,
     `phone_numbers(${phones})`,
     'dimensions(["CONVERSATION_CATEGORY"])',
   ].join(".");
   return metaGet<ConversationAnalytics>(base, token, `/${wabaId}`, { fields });
+}
+
+export async function getAnalytics(
+  base: string,
+  token: string,
+  wabaId: string,
+  opts: {
+    start: number;
+    end: number;
+    granularity?: "HALF_HOUR" | "DAY" | "MONTH";
+    phoneNumbers?: string[];
+  }
+) {
+  const parts = [
+    `analytics.start(${assertUnixSeconds(opts.start, "start")})`,
+    `end(${assertUnixSeconds(opts.end, "end")})`,
+    `granularity(${opts.granularity || "DAY"})`,
+  ];
+  if (opts.phoneNumbers?.length) parts.push(`phone_numbers(${JSON.stringify(opts.phoneNumbers)})`);
+  return metaGet<Record<string, unknown>>(base, token, `/${wabaId}`, { fields: parts.join(".") });
+}
+
+export async function getPricingAnalytics(
+  base: string,
+  token: string,
+  wabaId: string,
+  opts: {
+    start: number;
+    end: number;
+    granularity?: "HALF_HOUR" | "DAILY" | "MONTHLY";
+    phoneNumbers?: string[];
+    dimensions?: string[];
+  }
+) {
+  const parts = [
+    `pricing_analytics.start(${assertUnixSeconds(opts.start, "start")})`,
+    `end(${assertUnixSeconds(opts.end, "end")})`,
+    `granularity(${opts.granularity || "DAILY"})`,
+    'metric_types(["VOLUME"])',
+  ];
+  if (opts.phoneNumbers?.length) parts.push(`phone_numbers(${JSON.stringify(opts.phoneNumbers)})`);
+  if (opts.dimensions?.length) parts.push(`dimensions(${JSON.stringify(opts.dimensions)})`);
+  return metaGet<Record<string, unknown>>(base, token, `/${wabaId}`, { fields: parts.join(".") });
+}
+
+export async function getTemplateAnalytics(
+  base: string,
+  token: string,
+  wabaId: string,
+  opts: {
+    start: number;
+    end: number;
+    templateIds: string[];
+    granularity?: "DAILY";
+    metricTypes?: Array<"SENT" | "DELIVERED" | "READ" | "CLICKED" | "COST">;
+  }
+) {
+  const templateIds = opts.templateIds.filter((id) => /^\d+$/.test(id)).slice(0, 10);
+  if (!templateIds.length) throw new Error("templateIds debe traer al menos un id numérico");
+  return metaGet<Record<string, unknown>>(base, token, `/${wabaId}/template_analytics`, {
+    start: String(assertUnixSeconds(opts.start, "start")),
+    end: String(assertUnixSeconds(opts.end, "end")),
+    granularity: opts.granularity || "DAILY",
+    metric_types: (opts.metricTypes || ["SENT", "DELIVERED", "READ", "CLICKED"]).join(","),
+    template_ids: JSON.stringify(templateIds),
+  });
+}
+
+export async function getWabaActivities(
+  base: string,
+  token: string,
+  wabaId: string,
+  opts?: { limit?: number }
+) {
+  const limit = Math.min(Math.max(opts?.limit || 50, 1), 100);
+  return metaGet<{ data?: unknown[]; paging?: { next?: string } }>(base, token, `/${wabaId}/activities`, {
+    fields: "id,actor_business_id,actor_id,category,event_type,timestamp",
+    limit: String(limit),
+  });
 }
 
 export async function listTemplates(base: string, token: string, wabaId: string) {
@@ -1456,7 +1851,7 @@ export async function listTemplates(base: string, token: string, wabaId: string)
       `/${wabaId}/message_templates`,
       {
         fields:
-          "id,name,language,category,status,components,quality_score,rejected_reason,previous_category,parameter_format",
+          "id,name,language,category,sub_category,status,components,quality_score,rejected_reason,previous_category,correct_category,parameter_format,message_send_ttl_seconds,last_updated_time,health_status",
         limit: "200",
         ...(after ? { after } : {}),
       }
@@ -1475,10 +1870,12 @@ export async function createTemplate(
   body: Record<string, unknown>
 ) {
   const url = new URL(`${base.replace(/\/$/, "")}/${wabaId}/message_templates`);
-  url.searchParams.set("access_token", token);
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
     body: JSON.stringify(body),
   });
   const json: any = await res.json().catch(() => ({}));
@@ -1495,8 +1892,10 @@ export async function deleteTemplate(
   const url = new URL(`${base.replace(/\/$/, "")}/${wabaId}/message_templates`);
   if (opts.hsmId) url.searchParams.set("hsm_id", opts.hsmId);
   else url.searchParams.set("name", opts.name);
-  url.searchParams.set("access_token", token);
-  const res = await fetch(url, { method: "DELETE" });
+  const res = await fetch(url, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
   const json: any = await res.json().catch(() => ({}));
   if (!res.ok) throw new MetaError(json?.error?.message || `Meta respondió ${res.status}`, res.status, json);
   return json;
